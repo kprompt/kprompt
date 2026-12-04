@@ -14,18 +14,18 @@ Optional Team `kp_…` tokens (`kprompt login`) are for org policy/audit — not
 | Provider | `--provider` | Env key(s) | Default model | Notes |
 |----------|--------------|------------|---------------|-------|
 | Ollama (local) | `ollama` | none required | `llama3.2` | **$0 first path** — `http://127.0.0.1:11434/v1` |
-| OpenAI | `openai` | `KPROMPT_OPENAI_API_KEY` / `OPENAI_API_KEY` | `gpt-4o-mini` | Also `KPROMPT_OPENAI_BASE_URL` for proxies; Team orgs can store keys in app `/secrets` and `kprompt secrets pull` |
+| OpenAI | `openai` | `KPROMPT_OPENAI_API_KEY` / `OPENAI_API_KEY` | `gpt-6-luna` | Also `KPROMPT_OPENAI_BASE_URL` for proxies; Team orgs can store keys in app `/secrets` and `kprompt secrets pull` |
 | Anthropic | `anthropic` | `KPROMPT_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` | Messages API |
-| Google Gemini | `gemini` | `KPROMPT_GEMINI_API_KEY` / `GEMINI_API_KEY` / `GOOGLE_API_KEY` | `gemini-3.6-flash` | AI Studio key; see free-tier notes below |
-| Groq | `groq` | `KPROMPT_GROQ_API_KEY` / `GROQ_API_KEY` | `llama-3.3-70b-versatile` | OpenAI-compatible |
+| Google Gemini | `gemini` | `KPROMPT_GEMINI_API_KEY` / `GEMINI_API_KEY` / `GOOGLE_API_KEY` | `gemini-3.8-flash` | AI Studio key; see free-tier notes below |
+| Groq | `groq` | `KPROMPT_GROQ_API_KEY` / `GROQ_API_KEY` | `openai/gpt-oss-120b` | OpenAI-compatible |
 | xAI (Grok) | `xai` | `KPROMPT_XAI_API_KEY` / `XAI_API_KEY` | `grok-4.5` | OpenAI-compatible |
 | Cerebras | `cerebras` | `KPROMPT_CEREBRAS_API_KEY` / `CEREBRAS_API_KEY` | `gpt-oss-120b` | OpenAI-compatible, low-latency |
 | Mistral | `mistral` | `KPROMPT_MISTRAL_API_KEY` / `MISTRAL_API_KEY` | `mistral-small-latest` | OpenAI-compatible |
-| DeepSeek | `deepseek` | `KPROMPT_DEEPSEEK_API_KEY` / `DEEPSEEK_API_KEY` | `deepseek-chat` | OpenAI-compatible |
+| DeepSeek | `deepseek` | `KPROMPT_DEEPSEEK_API_KEY` / `DEEPSEEK_API_KEY` | `deepseek-v4-flash` | OpenAI-compatible |
 | Moonshot (Kimi K3) | `moonshot` | `KPROMPT_MOONSHOT_API_KEY` / `MOONSHOT_API_KEY` | `kimi-k3` | OpenAI-compatible |
 | Qwen (DashScope) | `qwen` | `KPROMPT_QWEN_API_KEY` / `DASHSCOPE_API_KEY` / `QWEN_API_KEY` | `qwen-plus` | OpenAI-compatible; intl endpoint — see note below |
-| OpenRouter | `openrouter` | `KPROMPT_OPENROUTER_API_KEY` / `OPENROUTER_API_KEY` | `openai/gpt-4o-mini` | OpenAI-compatible |
-| Together | `together` | `KPROMPT_TOGETHER_API_KEY` / `TOGETHER_API_KEY` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` | OpenAI-compatible |
+| OpenRouter | `openrouter` | `KPROMPT_OPENROUTER_API_KEY` / `OPENROUTER_API_KEY` | `openai/gpt-6-luna` | OpenAI-compatible |
+| Together | `together` | `KPROMPT_TOGETHER_API_KEY` / `TOGETHER_API_KEY` | `zai-org/GLM-5.3-Flash` | OpenAI-compatible |
 | Fireworks | `fireworks` | `KPROMPT_FIREWORKS_API_KEY` / `FIREWORKS_API_KEY` | `accounts/fireworks/models/llama-v3p3-70b-instruct` | OpenAI-compatible |
 | Hetzner Inference | `hetzner` | `KPROMPT_HETZNER_API_KEY` / `HETZNER_API_KEY` | `Qwen/Qwen3.6-35B-A3B-FP8` | OpenAI-compatible; **experimental**, free while in beta, no SLA |
 | LM Studio (local) | `lmstudio` | none required | `local-model` | **$0** — `http://127.0.0.1:1234/v1`; LM Studio must be running with a model loaded, and `--model` must match that model's name |
@@ -39,13 +39,13 @@ AI Studio keys often start on a **free tier** with daily / per-minute quotas (in
 ```bash
 export KPROMPT_GEMINI_API_KEY=...   # from https://aistudio.google.com/apikey
 kprompt config set provider gemini
-kprompt config set model gemini-3.6-flash   # current GA Flash (GA Jul 2026)
+kprompt config set model gemini-3.8-flash   # current GA Flash (GA Sep 2026)
 ```
 
 | Symptom | What to do |
 |---------|------------|
 | `429` / `generate_content_free_tier_*` | Wait for quota reset, enable billing on that Google project (calls become paid), or switch to Ollama |
-| `404` model “no longer available to new users” | Pick a current model id (e.g. `gemini-3.1-flash-lite` / `gemini-3.5-flash`) — older `gemini-2.5-flash-lite` may be closed to new keys |
+| `404` model “no longer available to new users” | Pick a current model id (e.g. `gemini-3.5-flash-lite` / `gemini-3.8-flash`) — older `gemini-2.5-flash-lite` may be closed to new keys |
 | Works in CLI, Team `/run` fails | Bridge uses the **same machine** env/secrets — export the key (or `secrets pull`) where `kprompt run listen` runs |
 
 Prefer **Ollama** when you want $0 with no cloud quota:
@@ -93,7 +93,7 @@ kprompt --provider anthropic "explain why api is crashing"
 
 # Gemini
 export KPROMPT_GEMINI_API_KEY=...
-kprompt --provider gemini --model gemini-3.6-flash "deploy redis"
+kprompt --provider gemini --model gemini-3.8-flash "deploy redis"
 
 # Groq
 export KPROMPT_GROQ_API_KEY=...
@@ -121,7 +121,7 @@ kprompt --provider lmstudio --model <loaded-model-name> "list pods"
 # Custom gateway / any OpenAI-compatible endpoint
 export KPROMPT_OPENAI_API_KEY=...
 export KPROMPT_OPENAI_BASE_URL=https://llm-gateway.internal/v1
-kprompt --provider openai-compatible --model gpt-4o-mini "list services"
+kprompt --provider openai-compatible --model gpt-6-luna "list services"
 
 # Azure OpenAI
 export KPROMPT_AZURE_API_KEY=...
@@ -154,7 +154,7 @@ Hetzner's Inference API is an **experimental** platform: free while in beta, no 
 provider: ollama
 model: llama3.2
 # provider: gemini
-# model: gemini-3.6-flash
+# model: gemini-3.8-flash
 # provider: azure
 # model: gpt-4o   # deployment name
 # base_url: https://YOUR_RESOURCE.openai.azure.com/openai/v1

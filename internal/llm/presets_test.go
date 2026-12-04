@@ -85,7 +85,7 @@ func TestLookupPresetGemini(t *testing.T) {
 	if p.Kind != "gemini" {
 		t.Fatalf("gemini kind = %q, want gemini", p.Kind)
 	}
-	const want = "gemini-3.6-flash"
+	const want = "gemini-3.8-flash"
 	if p.DefaultModel != want {
 		t.Fatalf("gemini default model = %q, want %q (update if GA model changes)", p.DefaultModel, want)
 	}
@@ -113,7 +113,7 @@ func TestLookupPresetTogether(t *testing.T) {
 	if p.Kind != "openai" {
 		t.Fatalf("together kind = %q, want openai", p.Kind)
 	}
-	const want = "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+	const want = "zai-org/GLM-5.3-Flash"
 	if p.DefaultModel != want {
 		t.Fatalf("together default model = %q, want %q (update if model is delisted)", p.DefaultModel, want)
 	}
