@@ -81,6 +81,38 @@ func TestPrintRoutePlan(t *testing.T) {
 	}
 }
 
+func TestPrintRouteStep(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	tests := map[string]struct {
+		prompt string
+		index  int
+		total  int
+		want   string
+	}{
+		"typical step": {
+			prompt: "scale deployment/api",
+			index:  3,
+			total:  5,
+			want:   "\nStep 3/5: scale deployment/api\n",
+		},
+		"empty prompt": {
+			index: 9,
+			total: 11,
+			want:  "\nStep 9/11: \n",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			PrintRouteStep(&buf, tc.index, tc.total, tc.prompt)
+			if want, got := tc.want, buf.String(); got != want {
+				t.Errorf("\nwant:\n%q\ngot:\n%q\n", want, got)
+			}
+		})
+	}
+}
+
 func routePlanOutput(r ...string) string {
 	return fmt.Sprintf("Aggregate plan:\n  %s\n", strings.Join(r, "\n  "))
 }
