@@ -510,7 +510,7 @@ If the plan-before-apply contract is useful in your own workflow, a ⭐ helps ot
 
 [![Contributors](https://contrib.rocks/image?repo=kprompt/kprompt)](https://github.com/kprompt/kprompt/graphs/contributors)
 
-**Status:** `v0.12.3` (experimental) — LM Studio `json_schema` structured intent + `$XDG_CONFIG_HOME` for agent stores; builds on v0.12.2 VirtualService mesh honesty. Autopilot stays propose-only by default. See [CHANGELOG.md](./CHANGELOG.md).
+**Status:** `v0.12.5` (experimental) — magic-moment try path, release assurance board (PlanResult jq gates, weekly full kind e2e), and first-run coach fixes. Autopilot stays propose-only by default. See [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
