@@ -3,6 +3,9 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -215,4 +218,47 @@ func find(rep Report, id string) Check {
 		}
 	}
 	return Check{}
+}
+
+func writeTeamCreds(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("KPROMPT_HOME", dir)
+	creds := "api_url: https://api.example.test\napi_token: kp_test_token\n"
+	if err := os.WriteFile(filepath.Join(dir, "credentials.yaml"), []byte(creds), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckTeamUnreachableIsWarn(t *testing.T) {
+	writeTeamCreds(t)
+	me := func(context.Context, string, string) (team.MeResponse, error) {
+		return team.MeResponse{}, &url.Error{Op: "Get", URL: "https://api.example.test/v1/me", Err: errors.New("connection reset by peer")}
+	}
+	c := checkTeam(context.Background(), me)
+	if c.Status != Warn || c.Required {
+		t.Fatalf("unreachable Team API: got status=%v required=%v, want Warn and not required", c.Status, c.Required)
+	}
+}
+
+func TestCheckTeamRejectedTokenIsFail(t *testing.T) {
+	writeTeamCreds(t)
+	me := func(context.Context, string, string) (team.MeResponse, error) {
+		return team.MeResponse{}, errors.New("api 401 Unauthorized: invalid token")
+	}
+	c := checkTeam(context.Background(), me)
+	if c.Status != Fail || !c.Required {
+		t.Fatalf("rejected token: got status=%v required=%v, want required Fail", c.Status, c.Required)
+	}
+}
+
+func TestCheckTeamNoAPIURLIsWarn(t *testing.T) {
+	writeTeamCreds(t)
+	me := func(context.Context, string, string) (team.MeResponse, error) {
+		return team.MeResponse{}, team.ErrNoAPIURL
+	}
+	c := checkTeam(context.Background(), me)
+	if c.Status != Warn || c.Required {
+		t.Fatalf("no Team API URL: got status=%v required=%v, want Warn and not required", c.Status, c.Required)
+	}
 }

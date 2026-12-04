@@ -4,8 +4,10 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -262,9 +264,24 @@ func checkTeam(ctx context.Context, me func(context.Context, string, string) (te
 	apiURL := team.ResolveAPIURL(creds)
 	res, err := me(ctx, apiURL, token)
 	if err != nil {
-		c.Status = Fail
-		c.Required = true // token present but broken → treat as required fail
 		c.Detail = err.Error()
+		if errors.Is(err, team.ErrNoAPIURL) {
+			// Token present but no self-hosted Team API configured (ADR-0027):
+			// local prompts still work, so warn instead of failing doctor.
+			c.Status = Warn
+			c.Hint = "Set KPROMPT_API_URL to your self-hosted kprompt-api, or run: kprompt logout"
+			return c
+		}
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			// Team API unreachable (DNS, TLS, reset, timeout): the CLI still
+			// works locally, so this must not fail the whole doctor run.
+			c.Status = Warn
+			c.Hint = "Team API unreachable — local prompts still work; retry later or run: kprompt logout"
+			return c
+		}
+		c.Status = Fail
+		c.Required = true // API answered but rejected the token → required fail
 		c.Hint = "kprompt logout && kprompt login"
 		return c
 	}

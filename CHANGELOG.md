@@ -8,6 +8,12 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 - **Team is self-hosted only (ADR-0027)** — the CLI no longer defaults to `https://api.kprompt.ai` (that hosted API no longer exists). Team commands (`login`, `whoami`, `policy pull`, `secrets pull`, `run listen`, audit push) need `--api-url`, `$KPROMPT_API_URL`, or the `api_url` saved by `kprompt login`, and fail with a self-hosting hint otherwise. `kprompt login` saves the URL. Free CLI behavior is unchanged. See [docs/team-self-hosted.md](./docs/team-self-hosted.md).
 
+## [v1.0.0](https://github.com/kprompt/kprompt/releases/tag/v1.0.0) — 2026-12-04
+
+First stable release. The v0.x line already shipped the full loop — natural language → typed `PlanResult` → safety → approve → apply → verify → Learn — plus the AI SRE commands (`investigate`, `why`, `timeline`, `impact`), the in-cluster Observe agent (propose-only), MCP for IDEs, and CI-native `--output json`. v1.0.0 adds no new surface; it fixes what broke while the project was quiet and hardens the first run.
+
+**Upgrading from v0.12.x:** no config or flag changes. If you never set `model:`, check the provider default changes below.
+
 ### Improvements
 
 - **Refresh stale provider default models (P-007)** — several defaults pointed at retired or retiring ids. Old → new:
@@ -18,6 +24,8 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
   - `deepseek`: `deepseek-chat` → `deepseek-v4-flash` (legacy alias deprecated 2026-07-24)
   - `gemini`: `gemini-3.6-flash` → `gemini-3.8-flash` (current recommended Flash, GA 2026-09-02)
   - Unchanged: `anthropic` (`claude-sonnet-4-6`, still served), `azure` (deployment name), `xai`, `cerebras`, `mistral`, `moonshot`, `qwen`, `fireworks`, `hetzner`, `ollama`, `lmstudio`. Existing `model:` in your config is never overridden.
+- **Install script verifies checksums** — `install.sh` downloads the release `checksums.txt` and refuses to install on a missing entry or sha256 mismatch.
+- **`doctor` tolerates a Team API outage** — an unreachable Team API is now `WARN` (local prompts still work) instead of a required `FAIL`; a rejected token still fails.
 - **Assurance deepen** — PlanResult jq gate covers SEC-001 expectDenied CLI corpus; `doctor-cold-gate.sh` locks cold `doctor --json`; `cold-install-smoke.sh` + CI installs a published release and re-runs deny jq ([docs/assurance.md](./docs/assurance.md))
 - **CI cookbook example** — pin `KPROMPT_VERSION` to `v0.12.5` in [`examples/github-actions/planresult-gate.yml`](./examples/github-actions/planresult-gate.yml)
 
