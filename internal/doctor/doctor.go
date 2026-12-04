@@ -258,13 +258,20 @@ func checkTeam(ctx context.Context, me func(context.Context, string, string) (te
 	if !ok || token == "" {
 		c.Status = Skip
 		c.Detail = "not enrolled (optional)"
-		c.Hint = "kprompt login — approve at https://app.kprompt.ai/connect"
+		c.Hint = "Optional, self-hosted only: kprompt login --api-url <your kprompt-api URL>"
 		return c
 	}
 	apiURL := team.ResolveAPIURL(creds)
 	res, err := me(ctx, apiURL, token)
 	if err != nil {
 		c.Detail = err.Error()
+		if errors.Is(err, team.ErrNoAPIURL) {
+			// Token present but no self-hosted Team API configured (ADR-0027):
+			// local prompts still work, so warn instead of failing doctor.
+			c.Status = Warn
+			c.Hint = "Set KPROMPT_API_URL to your self-hosted kprompt-api, or run: kprompt logout"
+			return c
+		}
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
 			// Team API unreachable (DNS, TLS, reset, timeout): the CLI still
@@ -320,7 +327,7 @@ func checkPulledSecrets() Check {
 	if n == 0 {
 		c.Status = Skip
 		c.Detail = "empty secrets cache"
-		c.Hint = "Optional: save keys at app.kprompt.ai/secrets then kprompt secrets pull"
+		c.Hint = "Optional: save keys in your self-hosted Team app, then kprompt secrets pull"
 		return c
 	}
 	c.Status = Pass

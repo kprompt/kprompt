@@ -1,7 +1,7 @@
 # Cluster memory vs laptop `remember`
 
 kprompt has **two different memory systems**. They look similar (both "remember
-things", both local-first, neither uploads to `api.kprompt.ai`) but they live in
+things", both local-first, neither uploads to any Team API) but they live in
 different places, hold different data, and serve different loops. This page
 contrasts them so you pick the right one (RT-024).
 
@@ -51,7 +51,7 @@ learning. Three layers (see [agent.md](./agent.md#incident-memory)):
 ### Export / backup (RT-023)
 
 `agent memory export` writes namespace memory to a local file (or stdout) for
-backup — **offline only, never uploaded to `api.kprompt.ai`**:
+backup — **offline only, never uploaded to any Team API**:
 
 ```bash
 # One namespace (restorable Snapshot)

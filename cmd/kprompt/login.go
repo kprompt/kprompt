@@ -18,16 +18,23 @@ func newLoginCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Enroll this CLI with a Team org (device login)",
-		Long:  "Starts a device-code flow against the control plane. Approve the user code at app.kprompt.ai/connect, then a kp_… token is stored in ~/.kprompt/credentials.yaml (0600).",
-		Example: `  kprompt login
-  kprompt login --open`,
+		Long: `Starts a device-code flow against your self-hosted Team API (kprompt-api).
+
+kprompt does not run a hosted Team service: Team is self-hosted only. Point the
+CLI at the kprompt-api your company runs with --api-url or $KPROMPT_API_URL.
+Approve the user code at the verification URL your API returns (typically the
+/connect page of your self-hosted kprompt-app), then a kp_… token and the API
+URL are stored in ~/.kprompt/credentials.yaml (0600), so later Team commands
+reuse them.`,
+		Example: `  kprompt login --api-url https://kprompt-api.example.internal
+  KPROMPT_API_URL=https://kprompt-api.example.internal kprompt login --open`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			url := strings.TrimSpace(apiURL)
 			if url == "" {
 				url = strings.TrimSpace(os.Getenv(team.EnvAPIURL))
 			}
 			if url == "" {
-				url = team.DefaultAPIURL
+				return team.ErrNoAPIURL
 			}
 			creds, err := team.Login(cmd.Context(), team.LoginOptions{
 				APIURL:      url,
@@ -62,7 +69,7 @@ func newLoginCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&apiURL, "api-url", "", "control plane base URL (default https://api.kprompt.ai or $KPROMPT_API_URL)")
+	cmd.Flags().StringVar(&apiURL, "api-url", "", "self-hosted Team API base URL (or $KPROMPT_API_URL); required, there is no hosted default")
 	cmd.Flags().BoolVar(&open, "open", false, "open the verification URL in a browser")
 	return cmd
 }

@@ -66,7 +66,7 @@ Pre-trust CLI hooks that re-read before high confidence ([T-089](https://github.
 - Letting Autopilot or an LLM edit hard-deny regexes / deny packs at runtime
 - “Second LLM in the same session” as a substitute for EvidenceRef or T-070
 - Waiving `degraded[]` / Unknowns because the model sounds sure
-- Uploading raw cluster dumps to `api.kprompt.ai` as a fake authority
+- Uploading raw cluster dumps to a Team API (self-hosted `kprompt-api`) as a fake authority
 
 ---
 

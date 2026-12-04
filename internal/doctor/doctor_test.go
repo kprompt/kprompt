@@ -251,3 +251,14 @@ func TestCheckTeamRejectedTokenIsFail(t *testing.T) {
 		t.Fatalf("rejected token: got status=%v required=%v, want required Fail", c.Status, c.Required)
 	}
 }
+
+func TestCheckTeamNoAPIURLIsWarn(t *testing.T) {
+	writeTeamCreds(t)
+	me := func(context.Context, string, string) (team.MeResponse, error) {
+		return team.MeResponse{}, team.ErrNoAPIURL
+	}
+	c := checkTeam(context.Background(), me)
+	if c.Status != Warn || c.Required {
+		t.Fatalf("no Team API URL: got status=%v required=%v, want Warn and not required", c.Status, c.Required)
+	}
+}

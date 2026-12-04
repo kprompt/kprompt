@@ -11,7 +11,7 @@ kprompt "remember that tier = gold"
 ```
 
 Store: `~/.kprompt/memory.json` (mode `0600`). **Not** uploaded to
-`api.kprompt.ai` by default.
+any Team API by default.
 
 Facts are injected as planning bias on later prompts (alongside `learn`
 profiles). Live cluster reads still win — memory is a hint, not proof.

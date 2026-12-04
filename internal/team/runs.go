@@ -43,6 +43,9 @@ type PostRunResultInput struct {
 
 // ClaimRun claims the next queued (or expired-lease) job. ok=false means 204 empty.
 func (c *Client) ClaimRun(ctx context.Context, workerLabel string) (RunJob, bool, error) {
+	if c.BaseURL == "" {
+		return RunJob{}, false, ErrNoAPIURL
+	}
 	body := map[string]string{}
 	if strings.TrimSpace(workerLabel) != "" {
 		body["worker_label"] = strings.TrimSpace(workerLabel)

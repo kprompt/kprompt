@@ -23,7 +23,7 @@ func newRememberCmd() *cobra.Command {
 
 Examples of statements: "payment ns = Team A", "tier: gold".
 Facts bias later planning hints only — live cluster reads still win.
-Privacy: local-only; not synced to api.kprompt.ai in MVP.`,
+Privacy: local-only; never synced to a Team API (self-hosted or otherwise) in MVP.`,
 		Example: `  kprompt remember "payment ns = Team A"
   kprompt remember "oncall = alice" -n payments
   kprompt remember list

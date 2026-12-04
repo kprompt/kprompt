@@ -71,7 +71,7 @@ Rough expectation: busy ns with LLM on, gate at medium/0.7 → handful of comple
 | Incidents | `--incidents-backend file\|configmap` | restart-safe open incidents + Slack thread ts |
 | Autopilot audit | `--autopilot-propose` | local JSONL only |
 
-All of the above stay **local / in-cluster** — not uploaded to `api.kprompt.ai` by default.
+All of the above stay **local / in-cluster** — not uploaded to any Team API by default.
 
 ## Troubleshooting
 

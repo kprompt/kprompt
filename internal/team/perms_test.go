@@ -12,7 +12,7 @@ func TestSaveCredentialsUses0600(t *testing.T) {
 	t.Setenv("KPROMPT_HOME", filepath.Join(dir, ".kprompt"))
 
 	if err := SaveCredentials(Credentials{
-		APIURL:   "https://api.kprompt.ai",
+		APIURL:   "https://kprompt-api.example.internal",
 		APIToken: "team-token-123",
 	}); err != nil {
 		t.Fatal(err)

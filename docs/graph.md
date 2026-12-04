@@ -25,7 +25,7 @@ kprompt agent graph -n payments --ingress --pvc --volume-refs --network-policy -
 kprompt agent graph -n payments -o json
 ```
 
-Helm / laptop Observe agents do **not** upload topology to `api.kprompt.ai`.
+Helm / laptop Observe agents do **not** upload topology to any Team API.
 
 ## Node & edge honesty
 

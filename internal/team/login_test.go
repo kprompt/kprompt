@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -71,5 +72,22 @@ func TestResolvePrefersEnv(t *testing.T) {
 	}
 	if got := ResolveToken(creds); got != "kp_env" {
 		t.Fatalf("token=%s", got)
+	}
+}
+
+func TestNoHostedDefaultAPIURL(t *testing.T) {
+	t.Setenv(EnvAPIURL, "")
+	if got := ResolveAPIURL(Credentials{}); got != "" {
+		t.Fatalf("expected no default Team API URL (self-hosted only), got %q", got)
+	}
+	_, err := NewClient("", "kp_x").Me(context.Background())
+	if !errors.Is(err, ErrNoAPIURL) {
+		t.Fatalf("expected ErrNoAPIURL, got %v", err)
+	}
+	if _, _, err := NewClient("", "kp_x").ClaimRun(context.Background(), ""); !errors.Is(err, ErrNoAPIURL) {
+		t.Fatalf("claim: expected ErrNoAPIURL, got %v", err)
+	}
+	if _, err := Login(context.Background(), LoginOptions{}); !errors.Is(err, ErrNoAPIURL) {
+		t.Fatalf("login: expected ErrNoAPIURL, got %v", err)
 	}
 }

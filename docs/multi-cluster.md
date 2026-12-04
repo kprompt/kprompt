@@ -1,6 +1,6 @@
 # Multi-cluster (kubeconfig contexts)
 
-kprompt’s multi-cluster story is **laptop-local**: aliases and fan-out over your kubeconfig contexts. It is **not** a hosted fleet SaaS, not Lens/Headlamp on `app.kprompt.ai`, and **never** uploads kubeconfig or cluster credentials to the control plane.
+kprompt’s multi-cluster story is **laptop-local**: aliases and fan-out over your kubeconfig contexts. It is **not** a hosted fleet SaaS, not a Lens/Headlamp-style web app, and **never** uploads kubeconfig or cluster credentials to a Team API (Team is self-hosted only).
 
 Architecture: [ADR-0012](https://github.com/kprompt/kprompt-architecture/blob/main/decisions/ADR-0012-multi-cluster.md).
 
@@ -71,7 +71,7 @@ PlanResult / actions include `cluster_context` for audit and CI.
 
 ## What this is not
 
-- Uploading kubeconfigs to `api.kprompt.ai` / `app.kprompt.ai`
+- Uploading kubeconfigs to a Team API or Team app (self-hosted `kprompt-api` / `kprompt-app`)
 - A hosted live multi-cluster browser (Lens/Headlamp clone)
 - Silent `--approve` across every context
 - Always-on in-cluster multi-cluster agent
