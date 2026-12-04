@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -66,6 +67,41 @@ func TestConfirmPhraseMismatch(t *testing.T) {
 		if ok {
 			t.Fatalf("expected reject for %q", in)
 		}
+	}
+}
+
+func TestPrintApprovalMessages(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	tests := map[string]struct {
+		print func(io.Writer)
+		want  string
+	}{
+		"PrintNeedsApprove": {
+			print: PrintNeedsApprove,
+			want:  "Mutation requires approval. Re-run with --approve, or run in a TTY to confirm interactively.\n",
+		},
+		"PrintNeedsApprovePR": {
+			print: PrintNeedsApprovePR,
+			want:  "Opening a GitOps PR requires approval. Re-run with --approve, or run in a TTY to confirm interactively.\n",
+		},
+		"PrintNeedsApproveEachContext": {
+			print: PrintNeedsApproveEachContext,
+			want:  "Multi-context mutate refuses a single --approve. Confirm each context in a TTY, or pass --approve-each-context (applies the same plan to every listed context).\n",
+		},
+		"PrintAborted": {
+			print: PrintAborted,
+			want:  "Aborted.\n",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			tc.print(&out)
+			if want, got := tc.want, out.String(); got != want {
+				t.Errorf("\nwant:\n%q\ngot:\n%q\n", want, got)
+			}
+		})
 	}
 }
 
