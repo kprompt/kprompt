@@ -51,6 +51,29 @@ if ! curl -fL --proto '=https' --tlsv1.2 "$url" -o "${tmp}/${asset}"; then
   exit 1
 fi
 
+sums_url="https://github.com/${REPO}/releases/download/${tag}/checksums.txt"
+if ! curl -fsSL --proto '=https' --tlsv1.2 "$sums_url" -o "${tmp}/checksums.txt"; then
+  echo "Failed to download ${sums_url} — refusing to install an unverified binary." >&2
+  exit 1
+fi
+want="$(awk -v a="$asset" '$2 == a || $2 == "*"a {print $1}' "${tmp}/checksums.txt" | head -1)"
+if [[ -z "$want" ]]; then
+  echo "No checksum for ${asset} in checksums.txt — refusing to install." >&2
+  exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  got="$(sha256sum "${tmp}/${asset}" | awk '{print $1}')"
+else
+  got="$(shasum -a 256 "${tmp}/${asset}" | awk '{print $1}')"
+fi
+if [[ "$got" != "$want" ]]; then
+  echo "Checksum mismatch for ${asset}" >&2
+  echo "  expected ${want}" >&2
+  echo "  got      ${got}" >&2
+  exit 1
+fi
+echo "Verified sha256 ${got}"
+
 tar -xzf "${tmp}/${asset}" -C "$tmp"
 bin_path="$(find "$tmp" -type f -name "$BIN" | head -1)"
 if [[ -z "$bin_path" ]]; then
