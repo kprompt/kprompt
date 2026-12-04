@@ -4,6 +4,12 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 ## Unreleased
 
+## [v1.0.0](https://github.com/kprompt/kprompt/releases/tag/v1.0.0) — 2026-12-04
+
+First stable release. The v0.x line already shipped the full loop — natural language → typed `PlanResult` → safety → approve → apply → verify → Learn — plus the AI SRE commands (`investigate`, `why`, `timeline`, `impact`), the in-cluster Observe agent (propose-only), MCP for IDEs, and CI-native `--output json`. v1.0.0 adds no new surface; it fixes what broke while the project was quiet and hardens the first run.
+
+**Upgrading from v0.12.x:** no config or flag changes. If you never set `model:`, check the provider default changes below.
+
 ### Improvements
 
 - **Refresh stale provider default models (P-007)** — several defaults pointed at retired or retiring ids. Old → new:

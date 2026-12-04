@@ -595,7 +595,7 @@ If the plan-before-apply contract is useful in your own workflow, a ⭐ helps ot
 
 [![Contributors](https://contrib.rocks/image?repo=kprompt/kprompt)](https://github.com/kprompt/kprompt/graphs/contributors)
 
-**Status:** `v0.12.5` (experimental) — magic-moment try path, release assurance board (PlanResult jq gates, weekly full kind e2e), and first-run coach fixes. Autopilot stays propose-only by default. See [CHANGELOG.md](./CHANGELOG.md).
+**Status:** `v1.0.0` — first stable release: refreshed provider defaults, checksum-verified installer, and a `doctor` that survives a Team API outage. Autopilot stays propose-only by default. See [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 

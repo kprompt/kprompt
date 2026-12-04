@@ -56,7 +56,7 @@ brews:
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     directory: Formula
     homepage: "https://kprompt.ai"
-    description: "AI CLI to control Kubernetes with natural language"
+    description: "The AI Runtime for Kubernetes: natural language to reviewable, approve-before-apply plans"
     license: "Apache-2.0"
     commit_author:
       name: goreleaserbot
