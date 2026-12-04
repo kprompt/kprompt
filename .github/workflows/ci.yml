@@ -80,8 +80,9 @@ jobs:
         if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_full_e2e_tests == 'full') }}
         run: go test -tags=e2e ./test/e2e/ -count=1 -v -timeout 15m
 
-  # Team SCM demo (A-065 / A-069): stub PlanResult upload when org token is set.
-  # Never applies to a cluster. Skips cleanly without KPROMPT_ORG_TOKEN.
+  # Team SCM demo (A-065 / A-069): stub PlanResult upload to a self-hosted Team API.
+  # There is no hosted Team API; set repo variable KPROMPT_API_URL and secret
+  # KPROMPT_ORG_TOKEN to enable it. Never applies to a cluster. Skips cleanly otherwise.
   report-plan:
     needs: test
     runs-on: ubuntu-latest
@@ -92,10 +93,10 @@ jobs:
       - name: Upload PlanResult to kprompt Team
         env:
           KPROMPT_ORG_TOKEN: ${{ secrets.KPROMPT_ORG_TOKEN }}
-          API_URL: ${{ vars.KPROMPT_API_URL || 'https://api.kprompt.ai' }}
+          API_URL: ${{ vars.KPROMPT_API_URL }}
         run: |
-          if [ -z "${KPROMPT_ORG_TOKEN}" ]; then
-            echo "KPROMPT_ORG_TOKEN not set — skip Team PlanResult upload"
+          if [ -z "${API_URL}" ] || [ -z "${KPROMPT_ORG_TOKEN}" ]; then
+            echo "KPROMPT_API_URL or KPROMPT_ORG_TOKEN not set — skip Team PlanResult upload (self-hosted Team only)"
             exit 0
           fi
           BODY=$(jq -n \
