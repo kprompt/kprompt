@@ -113,6 +113,30 @@ func TestPrintRouteStep(t *testing.T) {
 	}
 }
 
+func TestPrintRouteStopped(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	tests := map[string]struct {
+		reason string
+		index  int
+		want   string
+	}{
+		"typical stop": {
+			reason: "route was not approved",
+			index:  5,
+			want:   "Route stopped at step 5: route was not approved\n",
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			PrintRouteStopped(&buf, tc.index, tc.reason)
+			if want, got := tc.want, buf.String(); got != want {
+				t.Errorf("\nwant:\n%q\ngot:\n%q\n", want, got)
+			}
+		})
+	}
+}
+
 func routePlanOutput(r ...string) string {
 	return fmt.Sprintf("Aggregate plan:\n  %s\n", strings.Join(r, "\n  "))
 }
