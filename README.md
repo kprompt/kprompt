@@ -499,7 +499,7 @@ See [docs/ci.md](./docs/ci.md) · [docs/multi-cluster.md](./docs/multi-cluster.m
 
 ## Team (optional)
 
-An opt-in control-plane login for org policy and audit. It does **not** change Free CLI behavior until you enroll.
+An opt-in, **self-hosted** control plane for org policy and audit. There is no hosted kprompt Team service: a company that wants Team runs `kprompt-api` (and optionally the `kprompt-app` web UI) inside its own infrastructure, then points the CLI at it. The Team server is not publicly released yet, so Team is not generally available — see [docs/team-self-hosted.md](./docs/team-self-hosted.md). Team does **not** change Free CLI behavior until you enroll.
 
 - **Policy that only tightens** — org rules narrow local hard-denies (namespaces, max risk, change windows, approve-by-role); they can never loosen wipe-class safety.
 - **Centralized secrets** — pull org LLM keys to `0600` files; local env vars always win.
@@ -507,7 +507,7 @@ An opt-in control-plane login for org policy and audit. It does **not** change F
 - **Remote runs** — app `/run` jobs stay queued until `kprompt run listen` claims and plans them locally (never auto-apply).
 
 ```bash
-kprompt login            # device code → approve at app.kprompt.ai/connect
+kprompt login --api-url https://kprompt-api.example.internal   # device code → approve in your Team app
 kprompt whoami           # org + member
 kprompt policy pull      # fetch org policy → ~/.kprompt/policy.yaml
 kprompt secrets pull     # fetch org LLM keys → ~/.kprompt/provider-secrets.yaml (0600)
@@ -515,7 +515,7 @@ kprompt run listen       # claim app /run jobs; plan locally (never auto-apply)
 kprompt logout           # revoke token + clear local credentials
 ```
 
-The `kp_…` token is stored only in `credentials.yaml` (0600), never in `config.yaml`. Cached org policy **only tightens** local hard-denies (namespaces, max risk, deny intents, change windows, approve-by-role, context aliases). Provider env vars always win over pulled secrets. Override the API with `KPROMPT_API_URL` / `KPROMPT_API_TOKEN`; disable audit push with `KPROMPT_DISABLE_AUDIT=1`. Full walkthrough: [docs/runs.md](./docs/runs.md).
+The `kp_…` token is stored only in `credentials.yaml` (0600), never in `config.yaml`. Cached org policy **only tightens** local hard-denies (namespaces, max risk, deny intents, change windows, approve-by-role, context aliases). Provider env vars always win over pulled secrets. The API URL comes from `--api-url`, `KPROMPT_API_URL`, or the `api_url` saved by `kprompt login` (no default); `KPROMPT_API_TOKEN` overrides the token; disable audit push with `KPROMPT_DISABLE_AUDIT=1`. Self-hosting: [docs/team-self-hosted.md](./docs/team-self-hosted.md) · Runs walkthrough: [docs/runs.md](./docs/runs.md).
 
 ---
 

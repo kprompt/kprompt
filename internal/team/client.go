@@ -1,4 +1,6 @@
-// Package team talks to the optional kprompt Team control plane (api.kprompt.ai).
+// Package team talks to an optional, self-hosted kprompt Team API (kprompt-api).
+// There is no hosted default: the base URL comes from --api-url,
+// $KPROMPT_API_URL or the api_url saved in ~/.kprompt/credentials.yaml.
 // Without enrollment the CLI behaves as today’s OSS binary.
 package team
 
@@ -6,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,7 +16,11 @@ import (
 	"time"
 )
 
-const DefaultAPIURL = "https://api.kprompt.ai"
+// ErrNoAPIURL is returned when no Team API base URL is configured. kprompt
+// does not run a hosted Team service; Team is self-hosted only (ADR-0027).
+var ErrNoAPIURL = errors.New("no Team API URL configured: kprompt Team is self-hosted only. " +
+	"Run kprompt-api in your own infrastructure, then pass --api-url https://kprompt-api.example.internal " +
+	"or set " + EnvAPIURL + " (see https://github.com/kprompt/kprompt/blob/main/docs/team-self-hosted.md)")
 
 // Client is a minimal HTTP client for device login / me / revoke.
 type Client struct {
@@ -24,9 +31,6 @@ type Client struct {
 
 func NewClient(baseURL, token string) *Client {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		base = DefaultAPIURL
-	}
 	return &Client{
 		BaseURL: base,
 		Token:   token,
@@ -107,6 +111,9 @@ func (c *Client) Revoke(ctx context.Context) error {
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, body any, token string, out any) error {
+	if c.BaseURL == "" {
+		return ErrNoAPIURL
+	}
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

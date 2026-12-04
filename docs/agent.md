@@ -278,7 +278,7 @@ Discord alerts are notify-only — use the **Approve (CLI)** hint. Full vocabula
 
 ## Incident Memory (AG-015 · AG-016 · AG-032…AG-034 · AG-054)
 
-**Shipped** as the Learn stack — local / in-cluster only, never uploaded to `api.kprompt.ai`.
+**Shipped** as the Learn stack — local / in-cluster only, never uploaded to any Team API.
 
 | Layer | Flag / CLI | What it remembers |
 |-------|------------|-------------------|
@@ -308,7 +308,7 @@ kprompt agent patterns list -n payments --patterns-backend configmap
 
 ## Namespace memory (AG-015)
 
-Persists dependency facts (“uses Redis/Kafka/Postgres”) **locally or in-cluster only** — never uploaded to `api.kprompt.ai` by default.
+Persists dependency facts (“uses Redis/Kafka/Postgres”) **locally or in-cluster only** — never uploaded to any Team API by default.
 
 ```bash
 # Discover + inject into analyzer context while watching

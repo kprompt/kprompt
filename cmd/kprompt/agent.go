@@ -785,7 +785,7 @@ Durable incidents (local / in-cluster only):
   --incidents-backend file|configmap   persist open incidents across restarts
   --incidents-dir     file backend directory (default: $XDG_CONFIG_HOME/kprompt/incidents)
 
-Namespace memory (local / in-cluster only — never uploaded to api.kprompt.ai):
+Namespace memory (local / in-cluster only — never uploaded to any Team API):
   --memory-backend file|configmap   (default: file; configmap uses kprompt-namespace-memory)
   --memory-dir     file backend directory (default: $XDG_CONFIG_HOME/kprompt/memory)
 
@@ -1966,7 +1966,7 @@ Modes:
   --fleet   export every stored namespace as a NamespaceMemoryExport bundle
             (file backend: scan memory dir; configmap: list labelled ConfigMaps)
 
-Privacy: this command never uploads to api.kprompt.ai — it writes locally only
+Privacy: this command never uploads to any Team API — it writes locally only
 (RT-023 / ADR-0022 remember-on-laptop vs in-cluster Incident Memory).`,
 		Example: `  kprompt agent memory export -n payments --out payments-memory.json
   kprompt agent memory export --fleet --memory-backend configmap --in-cluster --out fleet-memory.json`,

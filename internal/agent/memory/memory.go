@@ -1,7 +1,7 @@
 // Package memory persists namespace dependency facts for Observe context (AG-015).
 //
 // Privacy: stores stay local (file) or in-cluster (ConfigMap). Facts are never
-// uploaded to api.kprompt.ai by default.
+// uploaded to any Team API (including a self-hosted kprompt-api) by default.
 package memory
 
 import (

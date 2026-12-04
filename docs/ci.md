@@ -89,15 +89,15 @@ Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) job **`e2e`**
 
 ## Team org ingest (this repo’s Actions)
 
-GitHub Actions on `kprompt/kprompt` can upload a **stub** PlanResult to Team after tests pass (optional job `report-plan` in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). This does **not** apply anything to a cluster.
+GitHub Actions on `kprompt/kprompt` can upload a **stub** PlanResult to a **self-hosted** Team API after tests pass (optional job `report-plan` in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). This does **not** apply anything to a cluster. There is no hosted Team API ([team-self-hosted.md](./team-self-hosted.md)); the job is opt-in and skips unless both the variable and the secret below are set.
 
 | Requirement | Notes |
 |-------------|--------|
-| GitHub App | Install the kprompt App on the **`kprompt` org** (not only a personal account), then bind that installation in [Integrations](https://app.kprompt.ai/integrations) |
+| GitHub App | Install the kprompt App on the **`kprompt` org** (not only a personal account), then bind that installation in **Integrations** of your self-hosted Team app |
 | Bound repo | Bind `kprompt/kprompt` (and pipeline metadata for `.github/workflows/ci.yml` if you want status timestamps) |
 | Repo secret | `KPROMPT_ORG_TOKEN` = org API token (`kp_…` from Team after `kprompt login` / org tokens UI) |
-| Optional var | `KPROMPT_API_URL` (default `https://api.kprompt.ai`) |
+| Repo variable | `KPROMPT_API_URL` = your self-hosted `kprompt-api` base URL (required; no default) |
 
-Without the secret, CI still passes and skips the upload. With it: Audit `reported`, app `/ci` artifact, and (when App JWT + Checks write are configured) a Check Run named `kprompt` via optional `head_sha`.
+Without the variable or the secret, CI still passes and skips the upload. With it: Audit `reported`, app `/ci` artifact, and (when App JWT + Checks write are configured) a Check Run named `kprompt` via optional `head_sha`.
 
 See also: [GitOps PR mode](./gitops-pr.md) (CLI laptop lane; separate from Team org connect).

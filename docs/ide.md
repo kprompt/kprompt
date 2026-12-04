@@ -26,7 +26,7 @@ Same bridge as MCP: the editor shows a PlanResult; apply stays a local CLI
 ## Non-goals (MVP)
 
 - Chat / Copilot-style REPL inside the editor
-- Calling `api.kprompt.ai` or applying without the CLI
+- Calling a Team API directly or applying without the CLI
 - JetBrains (later)
 - Any apply path that bypasses the CLI (including over MCP)
 

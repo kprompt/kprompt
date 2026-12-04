@@ -19,7 +19,7 @@ type Lister interface {
 }
 
 // ExportBundle is a local, offline fleet backup of namespace memory (RT-023).
-// Never uploaded to api.kprompt.ai — written to a local file / stdout only.
+// Never uploaded to any Team API — written to a local file / stdout only.
 type ExportBundle struct {
 	APIVersion    string         `json:"apiVersion"`
 	Kind          string         `json:"kind"`
@@ -61,7 +61,7 @@ func BuildExport(source string, snaps []Snapshot) ExportBundle {
 			ByKind:     byKind,
 		},
 		Namespaces: snaps,
-		Note:       "Offline namespace-memory backup — local file only, never uploaded to api.kprompt.ai (RT-023 / ADR-0022).",
+		Note:       "Offline namespace-memory backup — local file only, never uploaded to any Team API (RT-023 / ADR-0022).",
 	}
 }
 

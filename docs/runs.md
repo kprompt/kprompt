@@ -1,8 +1,12 @@
 # App runs & CLI bridge
 
-Team `/run` lets you compose a prompt in the browser
-([app.kprompt.ai/run](https://app.kprompt.ai/run)). Execution always happens on
-an enrolled laptop with local kubeconfig — never inside `api.kprompt.ai`.
+Team `/run` lets you compose a prompt in the browser (the `/run` page of your
+**self-hosted** Team app). Execution always happens on an enrolled laptop with
+local kubeconfig — never inside the Team API.
+
+Team is **self-hosted only**: there is no hosted kprompt Team service. Your
+company runs `kprompt-api` (and optionally `kprompt-app`) in its own
+infrastructure — see [team-self-hosted.md](./team-self-hosted.md).
 
 If nobody is running `kprompt run listen`, the job stays **queued**. That is
 intentional ([ADR-0021](https://github.com/kprompt/kprompt-architecture/blob/main/decisions/ADR-0021-app-initiated-runs.md)),
@@ -13,7 +17,7 @@ Website mirror: [kprompt.ai/docs/runs](https://kprompt.ai/docs/runs).
 ## Flow
 
 ```text
-Browser (compose)  →  api.kprompt.ai  (status: queued)
+Browser (compose)  →  your kprompt-api  (status: queued)
                               ↑ claim
 kprompt run listen →  local plan pipeline (kubeconfig stays local)
                    →  PlanResult / awaiting_approve
@@ -28,17 +32,17 @@ Hard rules:
 ## 1. Enroll (`kprompt login`)
 
 ```bash
-kprompt login            # user code → approve at app.kprompt.ai/connect
+kprompt login --api-url https://kprompt-api.example.internal   # or set KPROMPT_API_URL
 kprompt login --open
 kprompt whoami
 ```
 
-1. CLI prints a user code and Connect URL.
-2. Sign in to the Team app if needed.
+1. CLI prints a user code and the Connect URL your API returns.
+2. Sign in to your self-hosted Team app if needed.
 3. Open **Connect CLI**, approve the code.
-4. Token lands in `~/.kprompt/credentials.yaml` (0600).
+4. Token and API URL land in `~/.kprompt/credentials.yaml` (0600).
 
-See also [Team enrollment](https://kprompt.ai/docs/team).
+See also [Self-hosting Team](./team-self-hosted.md).
 
 ## 2. Start the bridge
 
@@ -53,7 +57,7 @@ runs the plan pipeline (**never auto-applies**), and posts
 
 ## 3. Queue a prompt in the app
 
-1. Open [app.kprompt.ai/run](https://app.kprompt.ai/run).
+1. Open `/run` in your self-hosted Team app.
 2. Enter prompt, optional namespace / context hint.
 3. Pick `approve_mode` (`plan_only` | `require_approve` | `auto_if_policy_allows`).
 4. Queue — status starts as **queued** until a bridge claims it.

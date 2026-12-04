@@ -88,8 +88,8 @@ func TestNeverUploadsMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "api.kprompt.ai") {
-		t.Fatal("unexpected control plane reference")
+	if strings.Contains(string(b), "http://") || strings.Contains(string(b), "https://") {
+		t.Fatal("unexpected remote endpoint reference in local memory encoding")
 	}
 }
 

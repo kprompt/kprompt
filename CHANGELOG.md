@@ -4,6 +4,10 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 ## Unreleased
 
+### Breaking
+
+- **Team is self-hosted only (ADR-0027)** — the CLI no longer defaults to `https://api.kprompt.ai` (that hosted API no longer exists). Team commands (`login`, `whoami`, `policy pull`, `secrets pull`, `run listen`, audit push) need `--api-url`, `$KPROMPT_API_URL`, or the `api_url` saved by `kprompt login`, and fail with a self-hosting hint otherwise. `kprompt login` saves the URL. Free CLI behavior is unchanged. See [docs/team-self-hosted.md](./docs/team-self-hosted.md).
+
 ### Improvements
 
 - **Refresh stale provider default models (P-007)** — several defaults pointed at retired or retiring ids. Old → new:

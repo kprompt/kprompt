@@ -256,7 +256,7 @@ func checkTeam(ctx context.Context, me func(context.Context, string, string) (te
 	if !ok || token == "" {
 		c.Status = Skip
 		c.Detail = "not enrolled (optional)"
-		c.Hint = "kprompt login — approve at https://app.kprompt.ai/connect"
+		c.Hint = "Optional, self-hosted only: kprompt login --api-url <your kprompt-api URL>"
 		return c
 	}
 	apiURL := team.ResolveAPIURL(creds)
@@ -310,7 +310,7 @@ func checkPulledSecrets() Check {
 	if n == 0 {
 		c.Status = Skip
 		c.Detail = "empty secrets cache"
-		c.Hint = "Optional: save keys at app.kprompt.ai/secrets then kprompt secrets pull"
+		c.Hint = "Optional: save keys in your self-hosted Team app, then kprompt secrets pull"
 		return c
 	}
 	c.Status = Pass

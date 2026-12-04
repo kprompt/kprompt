@@ -85,7 +85,9 @@ func ClearCredentials() error {
 	return nil
 }
 
-// ResolveAPIURL returns effective API base URL (env > credentials > default).
+// ResolveAPIURL returns the effective self-hosted Team API base URL
+// (env > credentials). It returns "" when none is configured; there is no
+// hosted default (ADR-0027).
 func ResolveAPIURL(creds Credentials) string {
 	if v := strings.TrimSpace(os.Getenv(EnvAPIURL)); v != "" {
 		return strings.TrimRight(v, "/")
@@ -93,7 +95,7 @@ func ResolveAPIURL(creds Credentials) string {
 	if strings.TrimSpace(creds.APIURL) != "" {
 		return strings.TrimRight(creds.APIURL, "/")
 	}
-	return DefaultAPIURL
+	return ""
 }
 
 // ResolveToken returns effective API token (env > credentials).

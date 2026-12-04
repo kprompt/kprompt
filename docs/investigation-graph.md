@@ -158,7 +158,7 @@ Forcing a graph onto a true chain only adds coordination cost.
 - Treating chat transcript as the IR
 - Claiming a second same-session LLM pass as independent verify
 - Coordinator default workload mutate
-- Uploading raw cluster dumps to `api.kprompt.ai` by default
+- Uploading raw cluster dumps to a Team API by default
 
 ---
 
