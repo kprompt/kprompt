@@ -24,7 +24,7 @@ on:
       install_version:
         description: "Released tag for cold-install smoke (empty = latest)"
         required: false
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: read
@@ -72,7 +72,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y jq
       - name: Install published release + deny jq
         env:
-          KPROMPT_VERSION: ${{ inputs.install_version || 'v1.0.0' }}
+          KPROMPT_VERSION: ${{ inputs.install_version || 'v1.1.0' }}
         run: ./scripts/cold-install-smoke.sh
 
   cold-coach:
