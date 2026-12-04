@@ -118,14 +118,26 @@ func pipelineKubeDeps(t *testing.T, path string) pipeline.Deps {
 func ensureNamespace(t *testing.T, ctx context.Context, client kubernetes.Interface) {
 	t.Helper()
 	_, err := client.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
-	if err == nil {
-		return
-	}
-	_, err = client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{Name: ns},
-	}, metav1.CreateOptions{})
 	if err != nil {
-		t.Fatal(err)
+		_, err = client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+			ObjectMeta: metav1.ObjectMeta{Name: ns},
+		}, metav1.CreateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A fresh namespace gets its "default" ServiceAccount asynchronously;
+	// creating a Pod before it exists is rejected by admission.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, err = client.CoreV1().ServiceAccounts(ns).Get(ctx, "default", metav1.GetOptions{})
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("namespace %s: default ServiceAccount not ready: %v", ns, err)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 }
 

@@ -8,6 +8,11 @@ updates:
     commit-message:
       prefix: "build"
       include: scope
+    groups:
+      k8s:
+        patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
     labels:
       - dependencies
 
@@ -19,6 +24,10 @@ updates:
     commit-message:
       prefix: "ci"
       include: scope
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action*"
     labels:
       - dependencies
       - ci

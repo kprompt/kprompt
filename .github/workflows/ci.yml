@@ -85,6 +85,9 @@ jobs:
   report-plan:
     needs: test
     runs-on: ubuntu-latest
+    # Optional Team demo upload — an unreachable Team API must never fail the build.
+    continue-on-error: true
+    timeout-minutes: 3
     steps:
       - name: Upload PlanResult to kprompt Team
         env:
@@ -116,7 +119,7 @@ jobs:
                 source: "github-actions"
               }
             }')
-          curl -fsS -X POST "${API_URL}/v1/ci/planresults" \
+          curl -fsS --max-time 20 -X POST "${API_URL}/v1/ci/planresults" \
             -H "Authorization: Bearer ${KPROMPT_ORG_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "${BODY}"
