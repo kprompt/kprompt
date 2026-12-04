@@ -6,7 +6,8 @@ Architecture ADRs and task boards live in the private `kprompt-architecture` rep
 
 ## Product DNA
 
-- **The AI Runtime for Kubernetes** — not a kubectl chatbot.
+- **The safety gate between AI agents and your Kubernetes cluster.** Agents (Claude Code, Codex, Cursor, …) read, investigate, and plan through `kprompt mcp serve`; only a human applies. Underneath, kprompt is the AI Runtime for Kubernetes — not a kubectl chatbot.
+- MCP surface (`internal/mcp`) is **read/plan only**: never add an apply tool or make `--approve` reachable over MCP (ADR-0024).
 - Pipeline: prompt → intent → **PlanResult** → safety → **approve** → apply → verify.
 - Observe / Namespace Agent: **propose-first**; never silent mutate without Autopilot + policy.
 - Hard-deny wipe-class prompts; `--approve` is explicit and dangerous — treat carefully in docs/demos.
@@ -20,6 +21,7 @@ Architecture ADRs and task boards live in the private `kprompt-architecture` rep
 | `internal/pipeline` | Prompt → plan → safety → apply |
 | `internal/planner`, `intent`, `safety`, `executor` | Plan / deny / mutate |
 | `internal/llm` | Multi-provider LLM interface |
+| `internal/mcp` | MCP server (`kprompt mcp serve`): read/plan-only agent gate |
 | `internal/cluster` | client-go cluster access |
 | `internal/agent/*` | Observe / Namespace Agent / Coordinator |
 | `internal/investigate`, `why`, `timeline`, … | AI SRE read surfaces |
@@ -84,6 +86,7 @@ Regex: `^(feat|fix|docs|test|chore|refactor|perf|build|ci|sec|hotfix)/[a-z0-9][a
 2. Behavior or flag changes → update matching `docs/*.md` (and help text); use `docs-sync`.
 3. Mutating paths stay behind PlanResult + approval (ADR-0003 DNA).
 4. Agent watch/analyze paths stay notify/propose unless Autopilot gates are explicit.
+   MCP tools stay non-mutating; a new MCP tool must not apply, approve, or shell out to a mutation.
 5. No secrets, API keys, or kubeconfigs in the tree.
 6. Commit / PR only when the user asks.
 7. For new CLI surfaces or pipeline/agent work, follow the `cli-feature` skill.

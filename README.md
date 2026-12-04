@@ -2,7 +2,8 @@
 
 # kprompt
 
-**The AI Runtime for Kubernetes** — observe, reason, plan safe actions, and execute only after approval.
+**The safety gate between AI agents and your Kubernetes cluster.**<br/>
+Agents read, investigate, and plan. Only a human applies.
 
 [![CI](https://github.com/kprompt/kprompt/actions/workflows/ci.yml/badge.svg)](https://github.com/kprompt/kprompt/actions/workflows/ci.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=kprompt_kprompt&metric=alert_status)](https://sonarcloud.io/project/overview?id=kprompt_kprompt)
@@ -20,7 +21,19 @@
 
 ---
 
-kprompt turns natural language into **reviewable Kubernetes actions**. Every mutation becomes a typed **plan** — actions, diff, risk, and blast radius — that you approve before anything touches the cluster. Destructive, wipe-class prompts are hard-denied outright.
+Coding agents like Claude Code, Codex, and Cursor can already run `kubectl`. That is the problem: one confident guess and a production Deployment is gone.
+
+kprompt gives your agent a **Kubernetes MCP server that cannot mutate**. The agent gets rich read and root-cause tools, and when it wants to change something it gets a typed **`PlanResult`** — actions, diff, risk, and blast radius — not a shell. Applying that plan is a separate, explicit step that only you run. Wipe-class intents are hard-denied no matter who asks.
+
+```text
+Claude Code / Codex / Cursor
+  └─ kprompt mcp serve          read · investigate · why · timeline · impact · plan
+       └─ PlanResult JSON        actions · diff · risk · blast radius
+            └─ you review
+                 └─ you apply:   kprompt "scale api to 3" -n payments --approve
+```
+
+The same contract works without an agent: type a prompt in your terminal, review the plan, answer `y/N`.
 
 ```console
 $ kprompt "delete everything in the cluster"
@@ -40,6 +53,7 @@ kprompt is **open source (Apache-2.0)** and **free forever**. Natural-language p
 
 ## Highlights
 
+- 🚧 **Agent gate over MCP** — plug kprompt into Claude Code, Codex, Cursor, or any MCP client. Read and plan tools only; there is no apply tool and no `--approve` on the wire.
 - 🧠 **Natural language → typed plan** — ask in plain English; get actions, diff, risk, and blast radius, not a raw `kubectl` guess.
 - 🛡️ **Plan before apply** — mutations stop for review; wipe-class intents are hard-denied regardless of flags.
 - 🔌 **Your LLM, your keys** — 13 supported providers including local Ollama (`$0`), major clouds (BYOK), and any OpenAI-compatible endpoint. No markup, no data sold.
@@ -55,7 +69,8 @@ kprompt is **open source (Apache-2.0)** and **free forever**. Natural-language p
 - [kprompt](#kprompt)
   - [Highlights](#highlights)
   - [Table of contents](#table-of-contents)
-  - [Try it in 60 seconds](#try-it-in-60-seconds)
+  - [Put kprompt between your agent and the cluster](#put-kprompt-between-your-agent-and-the-cluster)
+  - [Try the full loop in 5 minutes](#try-the-full-loop-in-5-minutes)
   - [Why kprompt](#why-kprompt)
   - [Providers \& integrations](#providers--integrations)
     - [LLM providers](#llm-providers)
@@ -72,6 +87,7 @@ kprompt is **open source (Apache-2.0)** and **free forever**. Natural-language p
   - [Safety model](#safety-model)
   - [Observe agent](#observe-agent)
   - [History \& sessions](#history--sessions)
+  - [MCP (agent read / plan)](#mcp-agent-read--plan)
   - [CI \& PlanResult JSON](#ci--planresult-json)
   - [Team (optional)](#team-optional)
   - [CLI reference](#cli-reference)
@@ -80,6 +96,75 @@ kprompt is **open source (Apache-2.0)** and **free forever**. Natural-language p
   - [Privacy \& telemetry](#privacy--telemetry)
   - [Contributing](#contributing)
   - [License](#license)
+
+---
+
+## Put kprompt between your agent and the cluster
+
+**1. Install kprompt and pick an LLM** (local Ollama is `$0`; see [providers](./docs/providers.md)):
+
+```bash
+curl -fsSL https://kprompt.ai/install | bash
+kprompt init --ollama        # or: kprompt init --provider anthropic (BYOK)
+kprompt doctor
+```
+
+**2. Register the MCP server with your agent.**
+
+Claude Code:
+
+```bash
+claude mcp add kprompt -- kprompt mcp serve
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.kprompt]
+command = "kprompt"
+args = ["mcp", "serve"]
+```
+
+Cursor (`~/.cursor/mcp.json`) and Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "kprompt": { "command": "kprompt", "args": ["mcp", "serve"] } } }
+```
+
+Use an absolute path to the binary if `kprompt` is not on the agent's `PATH`.
+
+**3. Close the side door.** kprompt only gates what goes through kprompt. If your agent also has a shell, block direct cluster mutations there. Claude Code example (`.claude/settings.json`):
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(kubectl apply:*)", "Bash(kubectl delete:*)", "Bash(kubectl patch:*)",
+      "Bash(kubectl scale:*)", "Bash(kubectl edit:*)", "Bash(kubectl replace:*)",
+      "Bash(kubectl rollout:*)", "Bash(helm install:*)", "Bash(helm upgrade:*)",
+      "Bash(helm uninstall:*)", "Bash(kprompt * --approve*)"
+    ]
+  }
+}
+```
+
+For a stronger guarantee, give the agent's kubeconfig a read-only RBAC role. kprompt honors your kubeconfig RBAC; it does not widen it.
+
+**4. Ask your agent.** For example: *"Why is `checkout` crash-looping in `payments`? Propose a fix."* The agent calls `kprompt.investigate` and `kprompt.why`, then `kprompt.plan`, and shows you a `PlanResult`. If it looks right, you apply it in your own terminal:
+
+```bash
+kprompt "rollback checkout" -n payments --approve
+```
+
+| MCP tool | What the agent gets | Mutates? |
+|----------|---------------------|----------|
+| `kprompt.read` | Natural-language reads (`list pods`, `describe api`) as `PlanResult` JSON | No |
+| `kprompt.investigate` · `kprompt.why` | Multi-hop root cause for a target | No |
+| `kprompt.timeline` · `kprompt.impact` | What happened, and what depends on it | No |
+| `kprompt.plan` | A mutation compiled to a typed `PlanResult`; wipe-class hard-denied | **No — never applies** |
+| `kprompt.tools` · `kprompt.doctor` | Detected integrations and environment health | No |
+
+Full details: [docs/mcp.md](./docs/mcp.md).
 
 ---
 
@@ -115,6 +200,7 @@ Primary try path is **magic-moment** (IC-001). For the advanced all-scenarios Ob
 
 | Principle | What it means |
 |-----------|---------------|
+| **Agent gate** | Agents get read and plan tools over MCP, never an apply path. Applying stays a human action |
 | **AI Runtime** | A full loop: observe → reason → plan → validate → approve → execute → learn |
 | **Plan before apply** | Mutations become a typed `PlanResult`; approve via TTY `y/N` or `--approve`. Wipe-class intents are hard-denied |
 | **Local & BYOK** | Your kubeconfig + your LLM. Ollama is `$0`; no cluster credentials leave your machine |
@@ -122,7 +208,9 @@ Primary try path is **magic-moment** (IC-001). For the advanced all-scenarios Ob
 | **Day-2 native** | Helm, Prometheus, OTel, Grafana, and GitOps under one approval loop |
 | **Observe agent** | Optional in-cluster watch → Incident → gated notify (propose-only, never a silent mutate) |
 
-kprompt is an **AI Runtime for Kubernetes** — not a ChatGPT wrapper or free-form `kubectl` chat. It shares the natural-language day-2 lane with tools like [kubectl-ai](https://github.com/GoogleCloudPlatform/kubectl-ai), but enforces a different contract: **PlanResult → safety → approve → apply**.
+General-purpose agents are getting very good at operating infrastructure. What they lack is a contract: a typed plan you can read, a policy that refuses wipe-class intents, and a clear line between proposing and applying. kprompt is that contract, as an MCP server for agents and as a CLI for humans: **PlanResult → safety → approve → apply**.
+
+It shares the natural-language day-2 lane with tools like [kubectl-ai](https://github.com/GoogleCloudPlatform/kubectl-ai), and works alongside agent platforms like Kagent. The difference is the contract, not the chat.
 
 Further reading: [AI Runtime for Kubernetes](https://kprompt.ai/blog/ai-runtime-for-kubernetes) · [Intent compiler, not chat](https://kprompt.ai/blog/intent-compiler-not-chat) · [AI SRE direction](https://kprompt.ai/blog/ai-sre-not-ai-kubectl) · [kprompt vs kubectl-ai](https://kprompt.ai/blog/kprompt-vs-kubectl-ai)
 
@@ -385,14 +473,11 @@ kprompt dash                                   # local read-only cluster UI (nee
 
 ---
 
-## MCP (IDE read / plan)
+## MCP (agent read / plan)
 
-Editors that speak MCP can call `kprompt mcp serve` for **read and plan only**. The assistant gets the same typed `PlanResult`; **apply stays in your terminal** (`kprompt "…" --approve`). There is no apply tool and no `--approve` over MCP — [docs/mcp.md](./docs/mcp.md) (bridge story) · [ADR-0024](https://github.com/kprompt/kprompt-architecture/blob/main/decisions/ADR-0024-mcp-interop.md).
+Setup for Claude Code, Codex, Cursor, and Claude Desktop is in [Put kprompt between your agent and the cluster](#put-kprompt-between-your-agent-and-the-cluster).
 
-```bash
-# ~/.cursor/mcp.json
-# { "mcpServers": { "kprompt": { "command": "kprompt", "args": ["mcp", "serve"] } } }
-```
+Agents and editors that speak MCP can call `kprompt mcp serve` for **read and plan only**. The assistant gets the same typed `PlanResult`; **apply stays in your terminal** (`kprompt "…" --approve`). There is no apply tool and no `--approve` over MCP — [docs/mcp.md](./docs/mcp.md) (bridge story) · [ADR-0024](https://github.com/kprompt/kprompt-architecture/blob/main/decisions/ADR-0024-mcp-interop.md).
 
 ---
 
