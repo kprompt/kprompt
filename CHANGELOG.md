@@ -4,9 +4,20 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 ## Unreleased
 
-### Breaking
+## [v1.1.0](https://github.com/kprompt/kprompt/releases/tag/v1.1.0) — 2026-12-04
+
+Team is now self-hosted only ([ADR-0027](https://github.com/kprompt/kprompt-architecture/blob/main/decisions/ADR-0027-team-self-hosted-only.md)). The hosted Team API at `api.kprompt.ai` has been shut down, so its default URL had already stopped working; this release removes it and explains how to point the CLI at a self-hosted `kprompt-api` instead.
+
+**Upgrading from v1.0.0:** nothing changes unless you used Team. If you did, pass `--api-url` to `kprompt login` or set `KPROMPT_API_URL` to your own `kprompt-api`. Free CLI behavior, flags and config are unchanged.
+
+### Breaking (Team only)
 
 - **Team is self-hosted only (ADR-0027)** — the CLI no longer defaults to `https://api.kprompt.ai` (that hosted API no longer exists). Team commands (`login`, `whoami`, `policy pull`, `secrets pull`, `run listen`, audit push) need `--api-url`, `$KPROMPT_API_URL`, or the `api_url` saved by `kprompt login`, and fail with a self-hosting hint otherwise. `kprompt login` saves the URL. Free CLI behavior is unchanged. See [docs/team-self-hosted.md](./docs/team-self-hosted.md).
+
+### Improvements
+
+- **`doctor` warns instead of failing** when a Team token is set but no Team API URL is configured, with a hint to set `KPROMPT_API_URL`.
+- **Docs:** README, `runs`, `ci` and privacy notes no longer point at `api.kprompt.ai` / `app.kprompt.ai`; new [docs/team-self-hosted.md](./docs/team-self-hosted.md).
 
 ## [v1.0.0](https://github.com/kprompt/kprompt/releases/tag/v1.0.0) — 2026-12-04
 
