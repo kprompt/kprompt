@@ -1,7 +1,8 @@
 // Package cryptoaudit runs a read-only cryptography inventory for one cluster (CR-002).
 //
 // It reports which TLS versions, key exchanges, and certificate keys are in use
-// (API server, kubeconfig, cert-manager, TLS Secrets, Ingress / Gateway API) as
+// (API server, kubeconfig, cert-manager, TLS Secrets, Ingress / Gateway API,
+// Istio / Linkerd mTLS, etcd encryption at rest, Trivy Operator reports) as
 // ADR-0014 Investigation findings. It never mutates and never prints key material:
 // only public certificate data (tls.crt) is parsed.
 //
@@ -58,7 +59,8 @@ type Analyzer struct {
 }
 
 // Run returns crypto findings for the cluster or one namespace.
-// Cluster-level checks (API server, kubeconfig, ingress-nginx config) run only cluster-wide.
+// Cluster-level checks (API server, kubeconfig, encryption at rest, ingress-nginx config,
+// mesh-wide mTLS default) run only cluster-wide.
 func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation, error) {
 	if a == nil || a.Client == nil {
 		return incident.Investigation{}, fmt.Errorf("cryptoaudit: client required")
@@ -76,6 +78,7 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 	if ns == "" {
 		s.apiServer(ctx)
 		s.kubeconfig()
+		s.encryptionAtRest(ctx)
 	}
 	if err := s.certManager(ctx); err != nil {
 		return incident.Investigation{}, err
@@ -89,6 +92,9 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 	if err := s.gateways(ctx); err != nil {
 		return incident.Investigation{}, err
 	}
+	s.istioMTLS(ctx)
+	s.linkerdIdentity(ctx)
+	s.imageCryptoLibraries(ctx)
 	s.inventory()
 
 	n := 0

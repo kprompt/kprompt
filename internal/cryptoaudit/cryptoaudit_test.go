@@ -82,14 +82,20 @@ func tlsSecret(name, ns string, crt []byte, annotations map[string]string) *core
 // otherwise guess "gatewaies" as the plural of Gateway.
 func newDynamic(objs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClient {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		certificateGVR: "CertificateList",
-		gatewayGVR:     "GatewayList",
+		certificateGVR:     "CertificateList",
+		gatewayGVR:         "GatewayList",
+		peerAuthGVR:        "PeerAuthenticationList",
+		peerAuthV1beta1GVR: "PeerAuthenticationList",
+		vulnReportGVR:      "VulnerabilityReportList",
 	})
+	byKind := map[string]schema.GroupVersionResource{
+		"Certificate":         certificateGVR,
+		"Gateway":             gatewayGVR,
+		"PeerAuthentication":  peerAuthGVR,
+		"VulnerabilityReport": vulnReportGVR,
+	}
 	for _, o := range objs {
-		gvr := certificateGVR
-		if o.GetKind() == "Gateway" {
-			gvr = gatewayGVR
-		}
+		gvr := byKind[o.GetKind()]
 		if err := dyn.Tracker().Create(gvr, o, o.GetNamespace()); err != nil {
 			panic(err)
 		}
@@ -162,6 +168,7 @@ func TestRunClusterWide(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "ingress-nginx-controller", Namespace: "ingress-nginx"},
 			Data:       map[string]string{"ssl-protocols": "TLSv1 TLSv1.2 TLSv1.3"},
 		},
+		apiServerPod("--etcd-servers=https://127.0.0.1:2379"),
 	)
 	dyn := newDynamic(
 		certificate("api", "payments", "8760h", "Never"),
@@ -208,6 +215,7 @@ func TestRunClusterWide(t *testing.T) {
 		"Crypto.IngressNginxLegacyTLS",
 		"Crypto.GatewayWithoutTLS",
 		"Crypto.KeyInventory",
+		"Crypto.SecretsNotEncryptedAtRest",
 	}
 	for _, c := range want {
 		if got[c] == 0 {
