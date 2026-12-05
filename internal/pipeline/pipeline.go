@@ -18,6 +18,7 @@ import (
 	"github.com/kprompt/kprompt/internal/cleanup"
 	"github.com/kprompt/kprompt/internal/cluster"
 	"github.com/kprompt/kprompt/internal/config"
+	"github.com/kprompt/kprompt/internal/cryptoaudit"
 	"github.com/kprompt/kprompt/internal/drift"
 	"github.com/kprompt/kprompt/internal/executor"
 	"github.com/kprompt/kprompt/internal/gitopspr"
@@ -201,6 +202,10 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 		ForceNamespace:   cfg.NamespaceFromCLI,
 	})
 	in = intent.ApplyAuditScope(in, cfg.Prompt, intent.ScopePrefs{
+		DefaultNamespace: cfg.Namespace,
+		ForceNamespace:   cfg.NamespaceFromCLI,
+	})
+	in = intent.ApplyCryptoScope(in, cfg.Prompt, intent.ScopePrefs{
 		DefaultNamespace: cfg.Namespace,
 		ForceNamespace:   cfg.NamespaceFromCLI,
 	})
@@ -914,6 +919,29 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 			}
 			applied = true
 			return nil
+		case intent.KindCrypto:
+			req, err := cryptoAuditFromPlan(plan, cfg.Prompt)
+			if err != nil {
+				return err
+			}
+			ana := &cryptoaudit.Analyzer{Client: client, Config: restCfg}
+			dyn := deps.Dynamic
+			if dyn == nil && restCfg != nil {
+				if d, err := cluster.DynamicForConfig(restCfg); err == nil {
+					dyn = d
+				}
+			}
+			ana.Dynamic = dyn
+			invDoc, err := ana.Run(ctx, req)
+			if err != nil {
+				return cluster.Friendlier(fmt.Errorf("crypto audit: %w", err))
+			}
+			doc = doc.WithInvestigationResult(invDoc)
+			if !jsonMode {
+				ui.PrintInvestigation(out, invDoc, cluster.ExplainReport{})
+			}
+			applied = true
+			return nil
 		case intent.KindAudit:
 			req, err := hygieneAuditFromPlan(plan, cfg.Prompt)
 			if err != nil {
@@ -1575,7 +1603,7 @@ func isReadOnly(plan planner.ExecutionPlan) bool {
 		return false
 	}
 	switch plan.Intent.Kind {
-	case intent.KindGet, intent.KindExplain, intent.KindInvestigate, intent.KindWhy, intent.KindTimeline, intent.KindImpact, intent.KindAudit, intent.KindCleanup, intent.KindSearch, intent.KindScore, intent.KindArchitecture, intent.KindLearn, intent.KindDrift, intent.KindLogs, intent.KindDescribe, intent.KindPerformance, intent.KindTrace, intent.KindDashboard, intent.KindOptimize, intent.KindRoast, intent.KindGraph, intent.KindIstio, intent.KindGitOps:
+	case intent.KindGet, intent.KindExplain, intent.KindInvestigate, intent.KindWhy, intent.KindTimeline, intent.KindImpact, intent.KindAudit, intent.KindCrypto, intent.KindCleanup, intent.KindSearch, intent.KindScore, intent.KindArchitecture, intent.KindLearn, intent.KindDrift, intent.KindLogs, intent.KindDescribe, intent.KindPerformance, intent.KindTrace, intent.KindDashboard, intent.KindOptimize, intent.KindRoast, intent.KindGraph, intent.KindIstio, intent.KindGitOps:
 		return true
 	default:
 		return false
@@ -1837,6 +1865,16 @@ func hygieneAuditFromPlan(plan planner.ExecutionPlan, prompt string) (audit.Requ
 	a := plan.Actions[0]
 	return audit.Request{
 		Namespace: a.Object.Namespace,
+		Prompt:    prompt,
+	}, nil
+}
+
+func cryptoAuditFromPlan(plan planner.ExecutionPlan, prompt string) (cryptoaudit.Request, error) {
+	if len(plan.Actions) == 0 {
+		return cryptoaudit.Request{}, fmt.Errorf("crypto audit plan has no actions")
+	}
+	return cryptoaudit.Request{
+		Namespace: plan.Actions[0].Object.Namespace,
 		Prompt:    prompt,
 	}, nil
 }

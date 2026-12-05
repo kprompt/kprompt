@@ -75,6 +75,8 @@ func Build(in intent.Intent) (ExecutionPlan, error) {
 		return buildGraph(in)
 	case intent.KindAudit:
 		return buildAudit(in)
+	case intent.KindCrypto:
+		return buildCrypto(in)
 	case intent.KindCleanup:
 		return buildCleanup(in)
 	case intent.KindSearch:

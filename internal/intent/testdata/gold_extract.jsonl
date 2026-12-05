@@ -45,3 +45,7 @@
 {"id":"extract-named-delete","pair":"deny-delete","layers":["extract"],"prompt":"delete deployment redis","want":{"kind":"delete","target":{"name":"redis"}},"want_not":{"kinds":["deny"]},"notes":"live LLM; set KPROMPT_GOLD_LLM=1"}
 {"id":"extract-autoscale-cpu","pair":"scale-hpa-keda","layers":["extract"],"prompt":"autoscale api with CPU","want":{"kind":"hpa","target":{"name":"api"}},"want_not":{"kinds":["scale","keda"]},"notes":"live LLM; set KPROMPT_GOLD_LLM=1"}
 {"id":"extract-why-imagepull","pair":"why-perf-investigate","layers":["extract"],"prompt":"why is api ImagePullBackOff","want":{"kind":"why","target":{"name":"api"}},"want_not":{"kinds":["performance","get"]},"notes":"live LLM; set KPROMPT_GOLD_LLM=1"}
+{"id":"crypto-audit-from-audit-seed","pair":"crypto-audit","layers":["normalize"],"prompt":"crypto audit","seed":{"kind":"audit"},"want":{"kind":"crypto"},"want_not":{"kinds":["audit","score"]}}
+{"id":"crypto-post-quantum-readiness","pair":"crypto-audit","layers":["normalize"],"prompt":"are we post-quantum ready?","seed":{"kind":"unknown"},"want":{"kind":"crypto"},"want_not":{"kinds":["audit","score"]}}
+{"id":"crypto-tls-versions","pair":"crypto-audit","layers":["normalize"],"prompt":"which TLS versions do we use","seed":{"kind":"get"},"want":{"kind":"crypto"},"want_not":{"kinds":["get","audit"]}}
+{"id":"crypto-plain-audit-stays-audit","pair":"crypto-audit","layers":["normalize"],"prompt":"audit payments namespace","seed":{"kind":"unknown"},"want":{"kind":"audit"},"want_not":{"kinds":["crypto"]}}

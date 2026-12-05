@@ -34,6 +34,34 @@ func (s *Server) registerSRETools() {
 		InputSchema: sreSchema("Service or Deployment to assess impact for (e.g. \"redis\")."),
 		Handler:     s.sreHandler("impact of %s"),
 	})
+	s.register(toolDef{
+		Name:        "kprompt.crypto",
+		Description: "Cryptography inventory (CR-003): API server TLS version and key exchange (hybrid ML-KEM or classical), kubeconfig client cert, cert-manager lifetimes, TLS Secret keys and expiry (public cert only), Ingress/Gateway TLS, retired ingress-nginx. Cluster-wide unless namespace is set. Returns an investigation PlanResult. Read-only.",
+		InputSchema: cryptoSchema(),
+		Handler:     s.handleCrypto,
+	})
+}
+
+// cryptoSchema is the input schema for kprompt.crypto: no target, optional scope.
+func cryptoSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"namespace": map[string]any{
+				"type":        "string",
+				"description": "Optional namespace. Omit for a cluster-wide scan (includes API server and kubeconfig checks).",
+			},
+			"context": map[string]any{
+				"type":        "string",
+				"description": "Optional kubeconfig context override.",
+			},
+		},
+	}
+}
+
+// handleCrypto runs the read-only crypto inventory through the pipeline.
+func (s *Server) handleCrypto(ctx context.Context, args map[string]any) (string, error) {
+	return s.runPromptJSON(ctx, "crypto audit", strings.TrimSpace(strArg(args, "namespace")), strArg(args, "context"))
 }
 
 // sreSchema builds the shared input schema for target-based SRE tools.
