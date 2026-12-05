@@ -4,6 +4,21 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 ## Unreleased
 
+### New
+
+- **`crypto` — cryptography inventory and post-quantum readiness (CR-002 … CR-007)** — `kprompt "crypto audit"` (or "post-quantum readiness", "which TLS versions are we using?", "expiring certificates") returns a read-only `Investigation` with `Crypto.*` findings: API server TLS version and key exchange (hybrid ML-KEM `X25519MLKEM768` or classical), kubeconfig client cert, cert-manager Certificate lifetimes and key rotation, TLS Secrets (public `tls.crt` only, never the key), Ingress / Gateway API TLS, ingress-nginx (retired) and its TLS settings, Istio and Linkerd mTLS, etcd encryption at rest, and Trivy Operator CVEs in crypto libraries. Areas it cannot read are listed as degraded, not guessed. It does not claim "quantum-safe". See [docs/crypto.md](./docs/crypto.md).
+- **`--probe`** — opt-in TLS handshakes to edge endpoints (Ingress TLS hosts, Gateway HTTPS/TLS listeners, LoadBalancer Services on 443/8443 or a port named https/tls): negotiated version, key exchange, certificate. Certificate verification stays on; untrusted certs are reported, not skipped. At most 25 endpoints, 4 s each, no data sent.
+- **Approve-gated crypto migration plans** — in a terminal, after the report, kprompt offers each supported change as its own plan (diff → safety → approval → merge patch → read-back): cert-manager Certificate `duration` 90 days / `renewBefore` 30 days and `rotationPolicy: Always`; Istio PeerAuthentication `PERMISSIVE` → `STRICT` (risk high). Shim-generated Certificates, the mesh-wide default, `DISABLE` modes, ingress-nginx and edge TLS policy get guidance only.
+- **MCP `kprompt.crypto`** — the same inventory for agents, read-only (optional `namespace`, `probe`). `-o json` and MCP never offer or apply a plan.
+
+### Safety
+
+- **New `merge-patch` operation, allowlisted** — only cert-manager `Certificate` (`spec.duration`, `spec.renewBefore`, `spec.privateKey.rotationPolicy`) and Istio `PeerAuthentication` (`spec.mtls.mode`), only towards the safer value, one named object in a namespace, no field removals. Everything else is denied.
+
+### Tests
+
+- **kind e2e `TestCryptoAuditOnKind`** in the PR smoke set: minimal cert-manager / Gateway API / Istio CRDs, findings, one approved and one declined plan.
+
 ## [v1.1.0](https://github.com/kprompt/kprompt/releases/tag/v1.1.0) — 2026-12-04
 
 Team is now self-hosted only ([ADR-0027](https://github.com/kprompt/kprompt-architecture/blob/main/decisions/ADR-0027-team-self-hosted-only.md)). The hosted Team API at `api.kprompt.ai` has been shut down, so its default URL had already stopped working; this release removes it and explains how to point the CLI at a self-hosted `kprompt-api` instead.
