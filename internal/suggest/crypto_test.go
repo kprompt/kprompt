@@ -172,3 +172,38 @@ func TestFromCryptoWithoutDynamic(t *testing.T) {
 		t.Fatalf("without a dynamic client only guidance is possible: %+v", out)
 	}
 }
+
+// No suggestion may hint `kprompt "..." --approve`: on a crypto audit that flag
+// approves every offered plan, STRICT included.
+func TestFromCryptoNoApproveHints(t *testing.T) {
+	dyn := dynWith(
+		certificate("api", "prod", map[string]any{"duration": "8760h"}, ""),
+		peerAuthentication("default", "payments", "PERMISSIVE", false),
+	)
+	inv := incident.Investigation{Findings: []incident.Finding{
+		cryptoFinding("Crypto.CertManagerLongDuration", "cert-manager.io/v1", "Certificate", "api", "prod"),
+		cryptoFinding("Crypto.MeshMTLSPermissive", "security.istio.io/v1", "PeerAuthentication", "default", "payments"),
+		cryptoFinding("Crypto.MeshMTLSPermissiveDefault", "", "Namespace", "istio-system", ""),
+		cryptoFinding("Crypto.MeshMTLSDisabled", "security.istio.io/v1", "PeerAuthentication", "legacy", "payments"),
+		cryptoFinding("Crypto.EndpointClassicalKeyExchange", "", "Service", "web", "prod"),
+	}}
+	out, err := FromCrypto(context.Background(), dyn, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ActionablePlans(out)) != 2 {
+		t.Fatalf("want cert-manager and STRICT plans: %+v", out)
+	}
+	codes := map[string]bool{}
+	for _, s := range out {
+		codes[s.Code] = true
+		if hint := FormatPromptHint(s); hint != "" {
+			t.Errorf("%s hints %q", s.Code, hint)
+		}
+	}
+	for _, c := range []string{"Crypto.MeshMTLSPermissiveDefault", "Crypto.MeshMTLSDisabled", "Crypto.EdgeTLSPolicy"} {
+		if !codes[c] {
+			t.Errorf("missing guidance %s: %+v", c, out)
+		}
+	}
+}

@@ -85,17 +85,10 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 		s.kubeconfig()
 		s.encryptionAtRest(ctx)
 	}
-	if err := s.certManager(ctx); err != nil {
-		return incident.Investigation{}, err
-	}
-	if err := s.tlsSecrets(ctx); err != nil {
-		return incident.Investigation{}, err
-	}
-	if err := s.ingresses(ctx); err != nil {
-		return incident.Investigation{}, err
-	}
-	if err := s.gateways(ctx); err != nil {
-		return incident.Investigation{}, err
+	for _, check := range []func(context.Context) error{s.certManager, s.tlsSecrets, s.ingresses, s.gateways} {
+		if err := check(ctx); err != nil {
+			return incident.Investigation{}, err
+		}
 	}
 	s.istioMTLS(ctx)
 	s.linkerdIdentity(ctx)
@@ -104,7 +97,17 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 		s.probeEdge(ctx)
 	}
 	s.inventory()
+	summarize(&out, ns)
 
+	sortInvestigation(&out)
+	if err := incident.ValidateInvestigation(out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// summarize sets the summary, confidence and plan hint once all checks ran.
+func summarize(out *incident.Investigation, ns string) {
 	n := 0
 	for _, f := range out.Findings {
 		if f.Severity != incident.SeverityInfo {
@@ -124,12 +127,6 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 		out.Confidence = 0.7
 	}
 	out.SuggestedPlanHint = "Review findings first. The scan never applies changes. In a terminal, kprompt then offers each supported migration (cert-manager lifetimes and key rotation, Istio STRICT mTLS) as its own plan that needs your approval; edge TLS minimums and hybrid key exchange are guidance only for now."
-
-	sortInvestigation(&out)
-	if err := incident.ValidateInvestigation(out); err != nil {
-		return out, err
-	}
-	return out, nil
 }
 
 func (a *Analyzer) now() time.Time {

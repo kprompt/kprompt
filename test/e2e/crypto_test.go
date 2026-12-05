@@ -62,8 +62,14 @@ func TestCryptoAuditOnKind(t *testing.T) {
 	dyn := deps.Dynamic
 
 	installCryptoFixture(t, ctx, client, dyn)
+	cryptoJSONReadOnly(t, ctx, deps)
+	cryptoApproveOnePlan(t, ctx, deps)
+}
 
-	// 1. JSON inventory: findings present, nothing mutated.
+// cryptoJSONReadOnly: the JSON inventory has the expected findings and patches nothing.
+func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
+	t.Helper()
+	dyn := deps.Dynamic
 	var js bytes.Buffer
 	err := pipeline.RunWith(ctx, config.Resolved{
 		Provider:  "stub",
@@ -93,7 +99,13 @@ func TestCryptoAuditOnKind(t *testing.T) {
 		t.Fatalf("JSON mode must not patch; duration is %s", d)
 	}
 
-	// 2. Terminal run: approve the first plan (cert-manager), decline the next (STRICT).
+}
+
+// cryptoApproveOnePlan: a terminal run approves the first plan (cert-manager) and
+// declines the next (STRICT); only the approved one changes the cluster.
+func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps) {
+	t.Helper()
+	dyn := deps.Dynamic
 	var out bytes.Buffer
 	answers := []bool{true, false}
 	asked := 0
@@ -106,7 +118,7 @@ func TestCryptoAuditOnKind(t *testing.T) {
 		asked++
 		return ok, nil
 	}
-	err = pipeline.RunWith(ctx, config.Resolved{
+	err := pipeline.RunWith(ctx, config.Resolved{
 		Provider:  "stub",
 		Namespace: "default",
 		Prompt:    "crypto audit " + cryptoNS + " namespace",
