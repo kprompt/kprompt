@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kprompt/kprompt/internal/cluster"
+	"github.com/kprompt/kprompt/internal/incident"
 	"github.com/kprompt/kprompt/internal/intent"
 	"github.com/kprompt/kprompt/internal/optimize"
 	"github.com/kprompt/kprompt/internal/planner"
@@ -374,6 +376,153 @@ func TestPrintOptimizeReport(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			PrintOptimizeReport(&out, tc.report)
+			if want, got := tc.want, out.String(); got != want {
+				t.Errorf("\nwant:\n%q\ngot:\n%q\n", want, got)
+			}
+		})
+	}
+}
+
+func TestPrintInvestigation(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	investigationTime := time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC)
+	tests := map[string]struct {
+		investigation incident.Investigation
+		report        cluster.ExplainReport
+		want          string
+	}{
+		"full investigation": {
+			investigation: incident.Investigation{
+				Namespace:  "shop",
+				Target:     &incident.ResourceRef{Kind: "Deployment", Name: "api"},
+				Summary:    "api pods are crash-looping",
+				RootCause:  "missing DATABASE_URL env var",
+				Confidence: 0.85,
+				Findings: []incident.Finding{
+					{Code: "Pod.CrashLoop", Severity: "high", Message: "api-7d9f restarted 12 times"},
+				},
+				Timeline: []incident.EvidenceRef{
+					{
+						Type:      "event",
+						Timestamp: &investigationTime,
+						Resource:  &incident.ResourceRef{Kind: "Pod", Name: "api-7d9f"},
+						Reason:    "BackOff",
+						Message:   "  Back-off restarting failed container  ",
+					},
+				},
+				SuggestedPlanHint: "set DATABASE_URL on Deployment/api",
+				Degraded:          []string{"prometheus", "otel"},
+			},
+			report: cluster.ExplainReport{
+				Chain: []cluster.ChainStep{
+					{Level: "Deployment", Name: "api", Detail: "0/3 ready"},
+					{Level: "Pod", Name: "api-7d9f", Detail: "CrashLoopBackOff"},
+				},
+				LogTail:      "panic: DATABASE_URL not set\n",
+				LogPod:       "api-7d9f",
+				LogContainer: "app",
+			},
+			want: "Investigation: Deployment/api -n shop\n" +
+				"Summary: api pods are crash-looping\n" +
+				"Root cause: missing DATABASE_URL env var\n" +
+				"Confidence: 85%\n" +
+				"Hop chain:\n" +
+				"  - Deployment/api — 0/3 ready\n" +
+				"  - Pod/api-7d9f — CrashLoopBackOff\n" +
+				"Findings:\n" +
+				"  - [high] Pod.CrashLoop: api-7d9f restarted 12 times\n" +
+				"Timeline:\n" +
+				"  - 2026-12-05T10:30:00Z Pod/api-7d9f BackOff — Back-off restarting failed container\n" +
+				"Suggested plan: set DATABASE_URL on Deployment/api\n" +
+				"Degraded (not walked): prometheus, otel\n" +
+				"Log tail: Pod/api-7d9f -n shop container=app\n" +
+				"panic: DATABASE_URL not set\n",
+		},
+		"minimal without target": {
+			investigation: incident.Investigation{Namespace: "shop", Summary: "nothing found"},
+			want:          "Investigation: workload -n shop\nSummary: nothing found\n",
+		},
+		"impact heading from finding code": {
+			investigation: incident.Investigation{
+				Namespace: "shop",
+				Summary:   "2 services affected",
+				Findings:  []incident.Finding{{Code: "Impact.Downstream", Severity: "medium", Message: "checkout calls api"}},
+			},
+			want: "Impact: workload -n shop\n" +
+				"Summary: 2 services affected\n" +
+				"Findings:\n" +
+				"  - [medium] Impact.Downstream: checkout calls api\n",
+		},
+		"audit heading from finding code": {
+			investigation: incident.Investigation{
+				Namespace: "shop",
+				Findings:  []incident.Finding{{Code: "Audit.NoLimits", Severity: "low", Message: "api has no limits"}},
+			},
+			want: "Audit: workload -n shop\nSummary: \n" +
+				"Findings:\n" +
+				"  - [low] Audit.NoLimits: api has no limits\n",
+		},
+		"cleanup heading from finding code": {
+			investigation: incident.Investigation{
+				Namespace: "shop",
+				Findings:  []incident.Finding{{Code: "Cleanup.OrphanConfigMap", Severity: "info", Message: "cm/old is unused"}},
+			},
+			want: "Cleanup: workload -n shop\nSummary: \n" +
+				"Findings:\n" +
+				"  - [info] Cleanup.OrphanConfigMap: cm/old is unused\n",
+		},
+		"drift heading from finding code": {
+			investigation: incident.Investigation{
+				Namespace: "shop",
+				Findings:  []incident.Finding{{Code: "Drift.Replicas", Severity: "medium", Message: "live 5, git 3"}},
+			},
+			want: "Drift: workload -n shop\nSummary: \n" +
+				"Findings:\n" +
+				"  - [medium] Drift.Replicas: live 5, git 3\n",
+		},
+		"audit heading from summary": {
+			investigation: incident.Investigation{Namespace: "shop", Summary: "Namespace hygiene looks fine"},
+			want:          "Audit: workload -n shop\nSummary: Namespace hygiene looks fine\n",
+		},
+		"cleanup heading from summary": {
+			investigation: incident.Investigation{Namespace: "shop", Summary: "1 Cleanup candidate found"},
+			want:          "Cleanup: workload -n shop\nSummary: 1 Cleanup candidate found\n",
+		},
+		"drift heading from summary": {
+			investigation: incident.Investigation{Namespace: "shop", Summary: "No Drift detected"},
+			want:          "Drift: workload -n shop\nSummary: No Drift detected\n",
+		},
+		"timeline fallbacks": {
+			investigation: incident.Investigation{
+				Namespace: "shop",
+				Timeline: []incident.EvidenceRef{
+					{Type: "event", Reason: "OOMKilled"},         // empty message → reason
+					{Type: "log", Message: "connection refused"}, // empty reason → type
+				},
+			},
+			want: "Investigation: workload -n shop\nSummary: \n" +
+				"Timeline:\n" +
+				"  - OOMKilled — OOMKilled\n" +
+				"  - log — connection refused\n",
+		},
+		"log tail without container": {
+			investigation: incident.Investigation{Namespace: "shop"},
+			report:        cluster.ExplainReport{LogTail: "starting server", LogPod: "api-7d9f"},
+			want: "Investigation: workload -n shop\nSummary: \n" +
+				"Log tail: Pod/api-7d9f -n shop\n" +
+				"starting server\n",
+		},
+		"blank log tail is skipped": {
+			investigation: incident.Investigation{Namespace: "shop"},
+			report:        cluster.ExplainReport{LogTail: "  \n", LogPod: "api-7d9f"},
+			want:          "Investigation: workload -n shop\nSummary: \n",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			PrintInvestigation(&out, tc.investigation, tc.report)
 			if want, got := tc.want, out.String(); got != want {
 				t.Errorf("\nwant:\n%q\ngot:\n%q\n", want, got)
 			}
