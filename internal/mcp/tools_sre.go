@@ -34,6 +34,31 @@ func (s *Server) registerSRETools() {
 		InputSchema: sreSchema("Service or Deployment to assess impact for (e.g. \"redis\")."),
 		Handler:     s.sreHandler("impact of %s"),
 	})
+	s.register(toolDef{
+		Name:        "kprompt.crypto",
+		Description: "Cryptography inventory (CR-003): API server TLS version and key exchange (hybrid ML-KEM or classical), kubeconfig client cert, cert-manager lifetimes, TLS Secret keys and expiry (public cert only), Ingress/Gateway TLS, retired ingress-nginx. Cluster-wide unless namespace is set. Returns an investigation PlanResult. Read-only.",
+		InputSchema: cryptoSchema(),
+		Handler:     s.handleCrypto,
+	})
+}
+
+// cryptoSchema is the input schema for kprompt.crypto: no target, optional scope.
+func cryptoSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"namespace": map[string]any{
+				"type":        "string",
+				"description": "Optional namespace. Omit for a cluster-wide scan (includes API server and kubeconfig checks).",
+			},
+			"context": contextProperty(),
+		},
+	}
+}
+
+// handleCrypto runs the read-only crypto inventory through the pipeline.
+func (s *Server) handleCrypto(ctx context.Context, args map[string]any) (string, error) {
+	return s.runPromptJSON(ctx, "crypto audit", strings.TrimSpace(strArg(args, "namespace")), strArg(args, "context"))
 }
 
 // sreSchema builds the shared input schema for target-based SRE tools.
@@ -49,10 +74,7 @@ func sreSchema(targetDesc string) map[string]any {
 				"type":        "string",
 				"description": "Optional namespace override.",
 			},
-			"context": map[string]any{
-				"type":        "string",
-				"description": "Optional kubeconfig context override.",
-			},
+			"context": contextProperty(),
 		},
 		"required": []any{"target"},
 	}
@@ -68,5 +90,13 @@ func (s *Server) sreHandler(promptFmt string) func(context.Context, map[string]a
 		}
 		prompt := fmt.Sprintf(promptFmt, target)
 		return s.runPromptJSON(ctx, prompt, strArg(args, "namespace"), strArg(args, "context"))
+	}
+}
+
+// contextProperty is the shared optional kubeconfig context input.
+func contextProperty() map[string]any {
+	return map[string]any{
+		"type":        "string",
+		"description": "Optional kubeconfig context override.",
 	}
 }

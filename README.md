@@ -399,6 +399,7 @@ kprompt "impact of deployment checkout" -n payments
 kprompt "audit payments namespace" -n payments
 kprompt "find every Deployment using redis" -n payments
 kprompt "score payments namespace" -n payments
+kprompt "crypto audit"                          # TLS / key exchange / cert inventory, post-quantum readiness
 kprompt "explain architecture" -n payments
 kprompt "cleanup unused resources" -n payments
 kprompt "why is my api slow?" -n production
@@ -568,7 +569,7 @@ Full docs live at [kprompt.ai/docs](https://kprompt.ai/docs). Source guides in t
 | **Getting started** | [adopt](./docs/adopt.md) · [daily-driver](./docs/daily-driver.md) · [setup](./docs/setup.md) · [init](./docs/init.md) · [demo](./docs/demo.md) · [doctor](./docs/doctor.md) · [providers](./docs/providers.md) · [tools](./docs/tools.md) |
 | **Investigate & RCA** | [investigate](./docs/investigate.md) · [investigation-graph](./docs/investigation-graph.md) · [why](./docs/why.md) · [timeline](./docs/timeline.md) · [impact](./docs/impact.md) · [reality-anchors](./docs/reality-anchors.md) |
 | **Knowledge & analysis** | [graph](./docs/graph.md) · [simulation](./docs/simulation.md) · [search](./docs/search.md) · [score](./docs/score.md) · [architecture](./docs/architecture.md) |
-| **Hygiene & day-2** | [audit](./docs/audit.md) · [cleanup](./docs/cleanup.md) · [optimize](./docs/optimize.md) · [drift](./docs/drift.md) · [gitops-pr](./docs/gitops-pr.md) · [recipes](./docs/recipes.md) |
+| **Hygiene & day-2** | [audit](./docs/audit.md) · [crypto](./docs/crypto.md) · [cleanup](./docs/cleanup.md) · [optimize](./docs/optimize.md) · [drift](./docs/drift.md) · [gitops-pr](./docs/gitops-pr.md) · [recipes](./docs/recipes.md) |
 | **Workflow** | [approval](./docs/approval.md) · [history](./docs/history.md) · [watch](./docs/watch.md) · [remember](./docs/remember.md) · [session](./docs/session.md) · [learn](./docs/learn.md) · [ide](./docs/ide.md) · [mcp](./docs/mcp.md) |
 | **Observe agent** | [agent](./docs/agent.md) · [namespace-agent](./docs/namespace-agent.md) · [agent-ops](./docs/agent-ops.md) · [coordinator-knowledge](./docs/coordinator-knowledge.md) |
 | **Fleet & CI** | [assurance](./docs/assurance.md) · [ci](./docs/ci.md) · [e2e](./docs/e2e.md) · [multi-cluster](./docs/multi-cluster.md) · [runs](./docs/runs.md) · [kubernetes-reads](./docs/kubernetes-reads.md) |

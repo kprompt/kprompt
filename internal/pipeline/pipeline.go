@@ -204,6 +204,10 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 		DefaultNamespace: cfg.Namespace,
 		ForceNamespace:   cfg.NamespaceFromCLI,
 	})
+	in = intent.ApplyCryptoScope(in, cfg.Prompt, intent.ScopePrefs{
+		DefaultNamespace: cfg.Namespace,
+		ForceNamespace:   cfg.NamespaceFromCLI,
+	})
 	in = intent.ApplyCleanupScope(in, cfg.Prompt, intent.ScopePrefs{
 		DefaultNamespace: cfg.Namespace,
 		ForceNamespace:   cfg.NamespaceFromCLI,
@@ -725,13 +729,7 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 				return err
 			}
 			inv := &investigate.Investigator{Client: client}
-			dyn := deps.Dynamic
-			if dyn == nil && restCfg != nil {
-				if d, err := cluster.DynamicForConfig(restCfg); err == nil {
-					dyn = d
-				}
-			}
-			inv.Dynamic = dyn
+			inv.Dynamic = optionalDynamic(deps.Dynamic, restCfg)
 			if settings := tools.LoadSettings(config.File{Tools: cfg.Tools}); settings.PrometheusEnabled && settings.PrometheusURL != "" {
 				if pc, err := tools.NewPrometheusClient(settings); err == nil {
 					inv.Metrics = pc
@@ -897,16 +895,21 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 				return err
 			}
 			ana := &impact.Analyzer{Client: client}
-			dyn := deps.Dynamic
-			if dyn == nil && restCfg != nil {
-				if d, err := cluster.DynamicForConfig(restCfg); err == nil {
-					dyn = d
-				}
-			}
-			ana.Dynamic = dyn
+			ana.Dynamic = optionalDynamic(deps.Dynamic, restCfg)
 			invDoc, err := ana.Run(ctx, req)
 			if err != nil {
 				return cluster.Friendlier(fmt.Errorf("impact: %w", err))
+			}
+			doc = doc.WithInvestigationResult(invDoc)
+			if !jsonMode {
+				ui.PrintInvestigation(out, invDoc, cluster.ExplainReport{})
+			}
+			applied = true
+			return nil
+		case intent.KindCrypto:
+			invDoc, err := runCryptoAudit(ctx, plan, cfg.Prompt, client, restCfg, deps.Dynamic)
+			if err != nil {
+				return err
 			}
 			doc = doc.WithInvestigationResult(invDoc)
 			if !jsonMode {
@@ -1575,7 +1578,7 @@ func isReadOnly(plan planner.ExecutionPlan) bool {
 		return false
 	}
 	switch plan.Intent.Kind {
-	case intent.KindGet, intent.KindExplain, intent.KindInvestigate, intent.KindWhy, intent.KindTimeline, intent.KindImpact, intent.KindAudit, intent.KindCleanup, intent.KindSearch, intent.KindScore, intent.KindArchitecture, intent.KindLearn, intent.KindDrift, intent.KindLogs, intent.KindDescribe, intent.KindPerformance, intent.KindTrace, intent.KindDashboard, intent.KindOptimize, intent.KindRoast, intent.KindGraph, intent.KindIstio, intent.KindGitOps:
+	case intent.KindGet, intent.KindExplain, intent.KindInvestigate, intent.KindWhy, intent.KindTimeline, intent.KindImpact, intent.KindAudit, intent.KindCrypto, intent.KindCleanup, intent.KindSearch, intent.KindScore, intent.KindArchitecture, intent.KindLearn, intent.KindDrift, intent.KindLogs, intent.KindDescribe, intent.KindPerformance, intent.KindTrace, intent.KindDashboard, intent.KindOptimize, intent.KindRoast, intent.KindGraph, intent.KindIstio, intent.KindGitOps:
 		return true
 	default:
 		return false

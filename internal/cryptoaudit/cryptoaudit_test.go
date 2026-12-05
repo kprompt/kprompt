@@ -143,7 +143,7 @@ func TestRunClusterWide(t *testing.T) {
 	ecdsaSoon := genCert(t, "ecdsa", 0, testNow.AddDate(0, -2, 0), testNow.AddDate(0, 0, 10))
 	rsaWeak := genCert(t, "rsa", 1024, testNow.AddDate(0, -1, 0), testNow.AddDate(1, 0, 0))
 	expired := genCert(t, "ecdsa", 0, testNow.AddDate(-1, 0, 0), testNow.AddDate(0, 0, -1))
-	clientCert := genCert(t, "rsa", 2048, testNow.AddDate(-1, 0, 0), testNow.AddDate(1, 0, 0))
+	clientCert := genCert(t, "rsa", 2048, testNow.AddDate(-1, 0, 0), testNow.AddDate(1, 0, 0)) // two-year validity
 
 	client := fake.NewSimpleClientset(
 		tlsSecret("api-tls", "payments", ecdsaSoon, map[string]string{certManagerNameAnnotation: "api"}),
@@ -282,6 +282,24 @@ func TestAPIServerKeyExchange(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestKubeadmOneYearClientCertIsNotLongLived(t *testing.T) {
+	crt := genCert(t, "rsa", 2048, testNow.Add(-5*time.Minute), testNow.AddDate(1, 0, 0))
+	a := &Analyzer{
+		Client:         fake.NewSimpleClientset(),
+		Dynamic:        newDynamic(),
+		Config:         &rest.Config{Host: "https://k8s.example", TLSClientConfig: rest.TLSClientConfig{CertData: crt}},
+		ProbeAPIServer: probeReturning(TLSObservation{}, errors.New("skip")),
+		Now:            func() time.Time { return testNow },
+	}
+	inv, err := a.Run(context.Background(), Request{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := codes(inv); got["Crypto.KubeconfigClientCertLongLived"] != 0 || got["Crypto.KubeconfigClientCert"] != 1 {
+		t.Fatalf("one-year kubeadm cert should be inventoried, not flagged: %v", got)
 	}
 }
 

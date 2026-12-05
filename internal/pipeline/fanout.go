@@ -34,7 +34,7 @@ func fanOutContexts(cfg config.Resolved) []string {
 // results as per-cluster findings.
 var readFanOutKinds = []intent.Kind{
 	intent.KindGet, intent.KindExplain, intent.KindInvestigate, intent.KindWhy,
-	intent.KindTimeline, intent.KindImpact, intent.KindAudit, intent.KindCleanup,
+	intent.KindTimeline, intent.KindImpact, intent.KindAudit, intent.KindCrypto, intent.KindCleanup,
 	intent.KindSearch, intent.KindScore, intent.KindArchitecture, intent.KindLearn,
 	intent.KindDrift, intent.KindLogs, intent.KindDescribe, intent.KindOptimize,
 	intent.KindRoast, intent.KindGraph, intent.KindIstio, intent.KindGitOps,

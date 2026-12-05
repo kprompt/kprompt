@@ -55,7 +55,7 @@ func TestToolsListAdvertisesReadOnlyTools(t *testing.T) {
 	for _, want := range []string{
 		"kprompt.read", "kprompt.tools", "kprompt.doctor",
 		"kprompt.investigate", "kprompt.why", "kprompt.timeline", "kprompt.impact",
-		"kprompt.plan",
+		"kprompt.crypto", "kprompt.plan",
 	} {
 		if !got[want] {
 			t.Fatalf("tools/list missing %q; got %v", want, got)

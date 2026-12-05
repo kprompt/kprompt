@@ -155,6 +155,10 @@ func prepareRoute(
 		in = intent.ApplyAuditScope(in, prompt, intent.ScopePrefs{
 			ForceNamespace: cfg.NamespaceFromCLI,
 		})
+		in = intent.ApplyCryptoScope(in, prompt, intent.ScopePrefs{
+			DefaultNamespace: cfg.Namespace,
+			ForceNamespace:   cfg.NamespaceFromCLI,
+		})
 		in = intent.ApplyCleanupScope(in, prompt, intent.ScopePrefs{
 			ForceNamespace: cfg.NamespaceFromCLI,
 		})

@@ -34,12 +34,13 @@ kprompt mcp serve
 | `kprompt.why` | Causal analysis of why a `target` is failing/pending/crashing. | No |
 | `kprompt.timeline` | Chronology of what happened to a `target`. | No |
 | `kprompt.impact` | Reverse dependencies / blast radius for a `target`. | No |
+| `kprompt.crypto` | Cryptography inventory: TLS versions, key exchange (hybrid ML-KEM or classical), certificate keys and expiry. Optional `namespace`; cluster-wide by default. See [crypto.md](./crypto.md). | No |
 | `kprompt.plan` | Compile a mutation prompt into a typed `PlanResult` (actions, diff, risk, blast radius). **Never applies.** Wipe-class intents are hard-denied. | No |
 | `kprompt.tools` | List detected integrations (Helm, Argo, Prometheus, OTel, Grafana, GitOps, …) as JSON. | No |
 | `kprompt.doctor` | Read-only environment health report (kube, LLM provider, integrations, Team). Never prints API keys. | No |
 
 The reasoning tools (`kprompt.read`, `kprompt.investigate`, `kprompt.why`,
-`kprompt.timeline`, `kprompt.impact`, `kprompt.plan`) need a configured LLM
+`kprompt.timeline`, `kprompt.impact`, `kprompt.crypto`, `kprompt.plan`) need a configured LLM
 provider (see [providers.md](./providers.md)), because they compile natural
 language into intent. They honor your kubeconfig RBAC — no cluster credentials
 leave your machine.

@@ -30,6 +30,7 @@ const (
 	OpRoast              Op = "roast"
 	OpGraph              Op = "graph"
 	OpAudit              Op = "audit"
+	OpCrypto             Op = "crypto"
 	OpCleanup            Op = "cleanup"
 	OpSearch             Op = "search"
 	OpScore              Op = "score"

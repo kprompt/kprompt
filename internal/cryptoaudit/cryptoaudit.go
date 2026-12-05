@@ -33,7 +33,8 @@ const (
 	// expirySoon is the window for "expiring soon" findings.
 	expirySoon = 30 * 24 * time.Hour
 	// longLivedClientCert flags kubeconfig client certs valid for more than a year.
-	longLivedClientCert = 365 * 24 * time.Hour
+	// 366 days leaves room for the kubeadm/kind one-year default plus clock-skew backdating.
+	longLivedClientCert = 366 * 24 * time.Hour
 	// longCertDuration flags cert-manager Certificates longer than the 90-day default.
 	longCertDuration = 90 * 24 * time.Hour
 )
