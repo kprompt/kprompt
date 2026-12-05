@@ -14,10 +14,14 @@ kprompt "which TLS versions are we using?"
 kprompt "expiring certificates" -n payments
 ```
 
+It reads the API server and kubeconfig TLS, cert-manager, TLS Secrets,
+Ingress / Gateway API, Istio and Linkerd mTLS, etcd encryption at rest, and
+Trivy Operator reports.
+
 Scope: cluster-wide unless `-n` is passed, the prompt names a namespace
 ("payments namespace", "namespace payments"), or the model extracted a namespace
-other than your default. The API server and kubeconfig checks run only
-cluster-wide.
+other than your default. The API server, kubeconfig, encryption-at-rest and
+mesh-wide default checks run only cluster-wide.
 
 It does **not** claim "quantum-safe". The step you can take today is hybrid
 ML-KEM key exchange in TLS 1.3 (`X25519MLKEM768`, default in Go 1.24+ and recent
@@ -46,9 +50,25 @@ OpenSSL); certificate signature migration (ML-DSA) is reported as inventory only
 | `Crypto.IngressNginxLegacyTLS` | ingress-nginx `ssl-protocols` allows TLS 1.0/1.1 |
 | `Crypto.GatewayWithoutTLS` | Gateway with HTTP/TCP listeners and no HTTPS/TLS listener |
 | `Crypto.KeyInventory` | info: certificate key algorithms seen, with counts |
+| `Crypto.MeshMTLSDisabled` | Istio `PeerAuthentication` with `DISABLE` (whole policy or a port) |
+| `Crypto.MeshMTLSPermissive` | Istio `PeerAuthentication` with `PERMISSIVE` (plaintext still accepted) |
+| `Crypto.MeshMTLSPermissiveDefault` | Istio installed but no selector-less `STRICT` policy in `istio-system` (cluster-wide only) |
+| `Crypto.LinkerdIssuerCert` (`…Expired` / `…ExpiringSoon`) | Linkerd identity issuer cert: key, expiry |
+| `Crypto.LinkerdTrustAnchor` (`…Expired` / `…ExpiringSoon`) | Linkerd trust anchor (`linkerd-identity-trust-roots`): key, expiry |
+| `Crypto.SecretsNotEncryptedAtRest` | kube-apiserver runs without `--encryption-provider-config` |
+| `Crypto.EncryptionAtRestConfigured` | info: the flag is set; check that the first provider is not `identity` |
+| `Crypto.EncryptionAtRestUnknown` | info: API server pods not visible (managed control plane); how to check per provider |
+| `Crypto.ImageCryptoLibraryCVE` | Trivy Operator `VulnerabilityReport` lists CVEs in TLS / crypto libraries (OpenSSL, GnuTLS, NSS, `golang.org/x/crypto`, Go `crypto/*`, Bouncy Castle, …) |
 
-Missing permissions or CRDs (cert-manager, Gateway API) do not fail the scan;
-they appear under `degraded` and lower confidence from 0.85 to 0.7.
+Missing permissions do not fail the scan: the area appears under `degraded` and
+confidence drops from 0.85 to 0.7. A missing optional CRD (cert-manager, Gateway
+API, Istio) just means there is nothing to check. Two areas are listed as
+`degraded` when kprompt cannot see them, instead of being guessed:
+
+- `encryption-at-rest`: the kube-apiserver pods are not visible, which is normal
+  on EKS, GKE and AKS. Check the provider setting.
+- `image-crypto-libraries`: no Trivy Operator `VulnerabilityReport`s. kprompt
+  does not scan images itself.
 
 ## MCP
 
