@@ -44,6 +44,9 @@ const (
 type Request struct {
 	Namespace string // empty = cluster-wide
 	Prompt    string
+	// Probe opts in to TLS handshakes against edge endpoints (Ingress TLS hosts,
+	// Gateway HTTPS/TLS listeners, LoadBalancer Services). Network side effects only.
+	Probe bool
 }
 
 // Analyzer reads cluster objects and emits Investigation findings.
@@ -54,6 +57,8 @@ type Analyzer struct {
 
 	// ProbeAPIServer overrides the API server handshake (tests). Nil uses ProbeAPIServer(Config).
 	ProbeAPIServer func(ctx context.Context) (TLSObservation, error)
+	// ProbeEndpoint overrides edge handshakes (tests). Nil dials the endpoint.
+	ProbeEndpoint func(ctx context.Context, ep Endpoint) (TLSObservation, error)
 	// Now overrides the clock (tests).
 	Now func() time.Time
 }
@@ -95,6 +100,9 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 	s.istioMTLS(ctx)
 	s.linkerdIdentity(ctx)
 	s.imageCryptoLibraries(ctx)
+	if req.Probe {
+		s.probeEdge(ctx)
+	}
 	s.inventory()
 
 	n := 0
@@ -168,35 +176,51 @@ func (s *scan) apiServer(ctx context.Context) {
 		return
 	}
 	ref := ref("APIServer", obs.Endpoint, "")
-	kex := obs.KeyExchange.String()
-	if obs.KeyExchange == 0 {
-		kex = "unknown"
-	}
 	s.add("Crypto.APIServerTLS", incident.SeverityInfo,
 		"API server TLS",
-		fmt.Sprintf("%s · key exchange %s · serving cert %s", tlsVersionName(obs.Version), kex, obs.Leaf.Label()),
+		fmt.Sprintf("%s · key exchange %s · serving cert %s", tlsVersionName(obs.Version), kexName(obs.KeyExchange), obs.Leaf.Label()),
 		ref, "Inventory")
 	s.countKey(obs.Leaf.Label())
+	s.tlsPosture("Crypto.APIServer", "API server", obs, ref,
+		"Common causes: an API server built with Go older than 1.24, or a load balancer/proxy terminating TLS in front of it")
+	s.certExpiry("Crypto.APIServerCert", "API server serving certificate", obs.Leaf, ref)
+}
 
+func kexName(id tls.CurveID) string {
+	if id == 0 {
+		return "unknown"
+	}
+	return id.String()
+}
+
+// tlsPosture adds LegacyTLS / TLS12 / ClassicalKeyExchange findings for one handshake.
+// Codes are codePrefix+suffix, for example Crypto.APIServerTLS12.
+func (s *scan) tlsPosture(codePrefix, what string, obs TLSObservation, r *incident.ResourceRef, classicalHint string) {
 	switch {
+	case obs.NoModernTLS:
+		s.add(codePrefix+"LegacyTLS", incident.SeverityHigh,
+			what+" refused TLS 1.2 and 1.3",
+			"the server answered with a protocol_version alert, so it only speaks TLS 1.1 or older (or rejects modern clients); TLS 1.2 is the minimum",
+			r, "LegacyTLS")
 	case obs.Version != 0 && obs.Version < tls.VersionTLS12:
-		s.add("Crypto.APIServerLegacyTLS", incident.SeverityHigh,
-			"API server negotiated a legacy TLS version",
+		s.add(codePrefix+"LegacyTLS", incident.SeverityHigh,
+			what+" negotiated a legacy TLS version",
 			fmt.Sprintf("negotiated %s; TLS 1.2 is the minimum and TLS 1.3 is needed for hybrid post-quantum key exchange", tlsVersionName(obs.Version)),
-			ref, "LegacyTLS")
+			r, "LegacyTLS")
 	case obs.Version == tls.VersionTLS12:
-		s.add("Crypto.APIServerTLS12", incident.SeverityLow,
-			"API server negotiated TLS 1.2",
+		s.add(codePrefix+"TLS12", incident.SeverityLow,
+			what+" negotiated TLS 1.2",
 			"TLS 1.2 cannot carry hybrid post-quantum key exchange; TLS 1.3 can",
-			ref, "TLS12")
+			r, "TLS12")
 	}
 	if obs.Version >= tls.VersionTLS13 && obs.KeyExchange != 0 && !hybridPQ(obs.KeyExchange) {
-		s.add("Crypto.APIServerClassicalKeyExchange", incident.SeverityLow,
-			"API server key exchange is classical only",
-			fmt.Sprintf("negotiated %s, not a hybrid ML-KEM group. Recorded TLS traffic could be decrypted later by a cryptographically relevant quantum computer. Common causes: an API server built with Go older than 1.24, or a load balancer/proxy terminating TLS in front of it", kex),
-			ref, "ClassicalKeyExchange")
+		msg := fmt.Sprintf("negotiated %s, not a hybrid ML-KEM group. Recorded TLS traffic could be decrypted later by a cryptographically relevant quantum computer", kexName(obs.KeyExchange))
+		if classicalHint != "" {
+			msg += ". " + classicalHint
+		}
+		s.add(codePrefix+"ClassicalKeyExchange", incident.SeverityLow,
+			what+" key exchange is classical only", msg, r, "ClassicalKeyExchange")
 	}
-	s.certExpiry("Crypto.APIServerCert", "API server serving certificate", obs.Leaf, ref)
 }
 
 // kubeconfig checks the current context's client certificate, if it uses one.

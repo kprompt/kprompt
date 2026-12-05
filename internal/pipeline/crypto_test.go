@@ -84,3 +84,26 @@ func TestPipelineCryptoAuditReadOnly(t *testing.T) {
 		}
 	}
 }
+
+// --probe flows from config to the analyzer. With no edge endpoints nothing is dialed
+// and the scan says so instead of staying silent.
+func TestPipelineCryptoProbeOptIn(t *testing.T) {
+	for _, probe := range []bool{false, true} {
+		var out bytes.Buffer
+		err := RunWith(context.Background(), config.Resolved{
+			Namespace: "default",
+			Prompt:    "crypto audit payments namespace",
+			Output:    "json",
+			Probe:     probe,
+		}, &out, Deps{
+			Provider: llm.AuditStub("payments", false),
+			Client:   fake.NewSimpleClientset(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "Crypto.ProbeNoEndpoints"); got != probe {
+			t.Fatalf("probe=%v: ProbeNoEndpoints present=%v\n%s", probe, got, out.String())
+		}
+	}
+}

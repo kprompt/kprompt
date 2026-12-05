@@ -12,6 +12,7 @@ kprompt "crypto audit payments namespace"      # one namespace
 kprompt "post-quantum readiness" -o json
 kprompt "which TLS versions are we using?"
 kprompt "expiring certificates" -n payments
+kprompt "crypto audit" --probe                 # also handshake with edge endpoints
 ```
 
 It reads the API server and kubeconfig TLS, cert-manager, TLS Secrets,
@@ -70,9 +71,44 @@ API, Istio) just means there is nothing to check. Two areas are listed as
 - `image-crypto-libraries`: no Trivy Operator `VulnerabilityReport`s. kprompt
   does not scan images itself.
 
+## `--probe`: edge handshakes (opt-in)
+
+With `--probe`, kprompt also completes one TLS handshake with each edge endpoint
+and reports what was negotiated:
+
+- Ingress TLS hosts: dialed at the Ingress load balancer address with the host as
+  SNI, or through DNS when the Ingress has no address yet. Wildcard hosts are skipped.
+- Gateway API listeners with protocol HTTPS or TLS, at the Gateway's status address.
+- `LoadBalancer` Services on port 443 or 8443, or with a port named `https` / `tls`.
+
+| Code | What it reports |
+|------|-----------------|
+| `Crypto.EndpointTLS` | info: TLS version, key exchange, certificate key per endpoint |
+| `Crypto.EndpointLegacyTLS` | endpoint negotiated TLS < 1.2 |
+| `Crypto.EndpointTLS12` | endpoint negotiated TLS 1.2 |
+| `Crypto.EndpointClassicalKeyExchange` | TLS 1.3 with a classical-only group: no hybrid ML-KEM yet |
+| `Crypto.EndpointCertExpired` / `…ExpiringSoon` | served certificate expired / < 30 days |
+| `Crypto.ProbeUnreachable` | info: endpoints that did not complete a handshake from this machine |
+| `Crypto.ProbeNoEndpoints` | info: nothing to probe |
+
+What it does and does not do:
+
+- Connections come from the machine running kprompt. Private load balancers and
+  split DNS show up as unreachable, not as findings.
+- One handshake per endpoint, 4 s timeout, at most 4 at a time and 25 in total
+  (the rest is listed under `degraded`). No application data is sent.
+- Certificates are verified against this machine's roots as usual. When
+  verification fails (private CA, self-signed, wrong name, expired) the handshake
+  is still reported, marked "not trusted here" with the reason.
+- kprompt offers TLS 1.2 and 1.3 only. A server that cannot speak either is
+  reported as `Crypto.EndpointLegacyTLS`. A server that prefers TLS 1.3 but still
+  accepts TLS 1.0 is not detected; use a dedicated TLS scanner for that.
+- In-cluster `ClusterIP` Services are not probed: reaching them would need
+  port-forward (`create` on `pods/portforward`).
+
 ## MCP
 
-Agents call `kprompt.crypto` (optional `namespace`, `context`) and get the same
+Agents call `kprompt.crypto` (optional `namespace`, `context`, `probe`) and get the same
 `PlanResult` JSON. Like the other reasoning tools it needs a configured LLM
 provider. Migration plans (TLS minimums, certificate lifetimes) are future work
 (CR-004+) and will be PlanResult-shaped and require human approval.

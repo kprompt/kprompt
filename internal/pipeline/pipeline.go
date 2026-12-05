@@ -907,7 +907,7 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 			applied = true
 			return nil
 		case intent.KindCrypto:
-			invDoc, err := runCryptoAudit(ctx, plan, cfg.Prompt, client, restCfg, deps.Dynamic)
+			invDoc, err := runCryptoAudit(ctx, plan, cfg.Prompt, cfg.Probe, client, restCfg, deps.Dynamic)
 			if err != nil {
 				return err
 			}

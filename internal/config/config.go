@@ -114,6 +114,9 @@ type Resolved struct {
 	// FanOutChild skips plan/header noise when executing one section of a fan-out.
 	FanOutChild bool
 
+	// Probe opts crypto audits in to TLS handshakes against edge endpoints (CR-005).
+	Probe bool
+
 	// Set when the corresponding CLI flag was explicitly passed.
 	NamespaceFromCLI bool
 	ContextFromCLI   bool

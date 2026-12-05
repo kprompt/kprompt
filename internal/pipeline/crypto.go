@@ -27,11 +27,13 @@ func optionalDynamic(injected dynamic.Interface, restCfg *rest.Config) dynamic.I
 }
 
 // runCryptoAudit runs the read-only crypto inventory (CR-003) for the plan's scope.
-func runCryptoAudit(ctx context.Context, plan planner.ExecutionPlan, prompt string, client kubernetes.Interface, restCfg *rest.Config, dyn dynamic.Interface) (incident.Investigation, error) {
+// probe opts in to edge TLS handshakes (CR-005).
+func runCryptoAudit(ctx context.Context, plan planner.ExecutionPlan, prompt string, probe bool, client kubernetes.Interface, restCfg *rest.Config, dyn dynamic.Interface) (incident.Investigation, error) {
 	req, err := cryptoAuditFromPlan(plan, prompt)
 	if err != nil {
 		return incident.Investigation{}, err
 	}
+	req.Probe = probe
 	ana := &cryptoaudit.Analyzer{Client: client, Config: restCfg, Dynamic: optionalDynamic(dyn, restCfg)}
 	inv, err := ana.Run(ctx, req)
 	if err != nil {
