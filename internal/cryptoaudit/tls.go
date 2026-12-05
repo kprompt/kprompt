@@ -23,6 +23,12 @@ type TLSObservation struct {
 	Version     uint16
 	KeyExchange tls.CurveID
 	Leaf        CertInfo
+	// Verified is true when the chain verified against this machine's roots (probe only).
+	Verified bool
+	// VerifyError is a short reason when verification failed (probe only).
+	VerifyError string
+	// NoModernTLS is true when the server refused TLS 1.2 and 1.3 outright (probe only).
+	NoModernTLS bool
 }
 
 // CertInfo summarizes a certificate's public key and validity window.

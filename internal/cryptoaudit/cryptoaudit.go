@@ -197,6 +197,11 @@ func kexName(id tls.CurveID) string {
 // Codes are codePrefix+suffix, for example Crypto.APIServerTLS12.
 func (s *scan) tlsPosture(codePrefix, what string, obs TLSObservation, r *incident.ResourceRef, classicalHint string) {
 	switch {
+	case obs.NoModernTLS:
+		s.add(codePrefix+"LegacyTLS", incident.SeverityHigh,
+			what+" refused TLS 1.2 and 1.3",
+			"the server answered with a protocol_version alert, so it only speaks TLS 1.1 or older (or rejects modern clients); TLS 1.2 is the minimum",
+			r, "LegacyTLS")
 	case obs.Version != 0 && obs.Version < tls.VersionTLS12:
 		s.add(codePrefix+"LegacyTLS", incident.SeverityHigh,
 			what+" negotiated a legacy TLS version",

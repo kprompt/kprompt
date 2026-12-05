@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -212,6 +213,7 @@ func TestProbeCapsEndpoints(t *testing.T) {
 }
 
 func TestDialEndpoint(t *testing.T) {
+	// httptest's certificate is self-signed: verification fails, the handshake is still reported.
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
 	addr := strings.TrimPrefix(srv.URL, "https://")
@@ -219,8 +221,14 @@ func TestDialEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DialEndpoint: %v", err)
 	}
-	if obs.Version != tls.VersionTLS13 || !hybridPQ(obs.KeyExchange) || obs.Leaf.KeyAlgo == "" {
+	if obs.Version != tls.VersionTLS13 || !hybridPQ(obs.KeyExchange) || obs.Leaf.KeyAlgo == "" || obs.Leaf.KeyAlgo == "unknown" {
 		t.Fatalf("observation: %+v (kex %s)", obs, obs.KeyExchange)
+	}
+	if obs.Verified || obs.VerifyError != "issuer not trusted by this machine" {
+		t.Fatalf("verification: verified=%v reason=%q", obs.Verified, obs.VerifyError)
+	}
+	if got := endpointSummary(obs); !strings.Contains(got, "X25519MLKEM768") || !strings.Contains(got, "not trusted here") {
+		t.Fatalf("summary: %s", got)
 	}
 
 	old := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -235,7 +243,51 @@ func TestDialEndpoint(t *testing.T) {
 		t.Fatalf("version = %s, want TLS 1.2", tls.VersionName(obs.Version))
 	}
 
+	// A server that only speaks old TLS answers a modern ClientHello with a
+	// protocol_version alert (level fatal, description 70).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = c.Read(make([]byte, 4096))
+		_, _ = c.Write([]byte{0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x46})
+	}()
+	obs, err = DialEndpoint(context.Background(), Endpoint{Address: ln.Addr().String()}, 2*time.Second)
+	if err != nil {
+		t.Fatalf("DialEndpoint legacy: %v", err)
+	}
+	if !obs.NoModernTLS {
+		t.Fatalf("legacy server not reported: %+v", obs)
+	}
+
 	if _, err := DialEndpoint(context.Background(), Endpoint{Address: "127.0.0.1:1"}, 500*time.Millisecond); err == nil {
 		t.Fatal("closed port should fail")
+	}
+}
+
+func TestLegacyVersion(t *testing.T) {
+	if v := legacyVersion(errors.New("tls: server selected unsupported protocol version 301")); v != tls.VersionTLS10 {
+		t.Fatalf("got %x", v)
+	}
+	if v := legacyVersion(errors.New("tls: server selected unsupported protocol version 304")); v != 0 {
+		t.Fatalf("TLS 1.3 is not legacy: %x", v)
+	}
+	if v := legacyVersion(errors.New("connection reset")); v != 0 {
+		t.Fatalf("got %x", v)
+	}
+}
+
+func TestLegacyEndpointFinding(t *testing.T) {
+	s := &scan{out: &incident.Investigation{}, keys: map[string]int{}, now: testNow}
+	s.endpointFindings(Endpoint{Address: "198.51.100.1:443"}, TLSObservation{NoModernTLS: true})
+	if got := codes(*s.out); got["Crypto.EndpointLegacyTLS"] != 1 {
+		t.Fatalf("codes: %v", got)
 	}
 }

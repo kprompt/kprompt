@@ -3,8 +3,11 @@ package cryptoaudit
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,42 +54,86 @@ func (e Endpoint) Label() string {
 }
 
 // DialEndpoint completes one TLS handshake and reports what was negotiated.
-// The certificate chain is recorded, not trusted: the probe observes the
-// server's configuration and never sends data over the connection.
+// Certificates are verified with the system roots as usual. A verification
+// failure does not hide the endpoint: the negotiated version, key exchange and
+// the unverified leaf are still reported, with the reason in VerifyError.
+// A server that only speaks TLS 1.0/1.1 is reported through its offered version.
+// No application data is sent.
 func DialEndpoint(ctx context.Context, ep Endpoint, timeout time.Duration) (TLSObservation, error) {
 	if timeout <= 0 {
 		timeout = probeTimeout
 	}
-	cfg := &tls.Config{
-		ServerName: ep.ServerName,
-		// TLS 1.0 is allowed so that servers stuck on legacy versions are reported
-		// as LegacyTLS instead of failing the handshake.
-		MinVersion: tls.VersionTLS10, // #nosec G402 -- observation only
-	}
-	observeOnly := true
-	if observeOnly {
-		// No data is exchanged; verification would hide the very servers this
-		// probe exists to report (self-signed, expired, wrong name).
-		cfg.InsecureSkipVerify = true // #nosec G402 -- handshake observation only
-	}
-	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: cfg}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := d.DialContext(ctx, "tcp", ep.Address)
+	raw, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", ep.Address)
 	if err != nil {
 		return TLSObservation{}, err
 	}
-	defer conn.Close()
-	tc, ok := conn.(*tls.Conn)
-	if !ok {
-		return TLSObservation{}, fmt.Errorf("unexpected connection type %T", conn)
+	defer raw.Close()
+
+	sni := ep.ServerName
+	if sni == "" {
+		sni, _, _ = net.SplitHostPort(ep.Address)
 	}
+	tc := tls.Client(raw, &tls.Config{ServerName: sni, MinVersion: tls.VersionTLS12})
+	herr := tc.HandshakeContext(ctx)
 	st := tc.ConnectionState()
 	obs := TLSObservation{Endpoint: ep.Address, Version: st.Version, KeyExchange: st.CurveID}
-	if len(st.PeerCertificates) > 0 {
-		obs.Leaf = describeCert(st.PeerCertificates[0])
+	if herr == nil {
+		obs.Verified = true
+		if len(st.PeerCertificates) > 0 {
+			obs.Leaf = describeCert(st.PeerCertificates[0])
+		}
+		return obs, nil
 	}
-	return obs, nil
+
+	var verr *tls.CertificateVerificationError
+	switch {
+	case errors.As(herr, &verr) && len(verr.UnverifiedCertificates) > 0:
+		obs.Leaf = describeCert(verr.UnverifiedCertificates[0])
+		obs.VerifyError = verifyReason(verr.Err)
+		return obs, nil
+	case legacyVersion(herr) != 0:
+		return TLSObservation{Endpoint: ep.Address, Version: legacyVersion(herr)}, nil
+	case strings.Contains(herr.Error(), "protocol version not supported"):
+		return TLSObservation{Endpoint: ep.Address, NoModernTLS: true}, nil
+	default:
+		return TLSObservation{}, herr
+	}
+}
+
+var unsupportedVersionRE = regexp.MustCompile(`unsupported protocol version ([0-9a-fA-F]+)`)
+
+// legacyVersion extracts the version a server offered when it is below TLS 1.2
+// ("tls: server selected unsupported protocol version 301").
+func legacyVersion(err error) uint16 {
+	m := unsupportedVersionRE.FindStringSubmatch(err.Error())
+	if m == nil {
+		return 0
+	}
+	v, perr := strconv.ParseUint(m[1], 16, 16)
+	if perr != nil || v >= tls.VersionTLS12 || v < tls.VersionSSL30 { //nolint:staticcheck // SSL 3.0 constant is only a lower bound
+		return 0
+	}
+	return uint16(v)
+}
+
+func verifyReason(err error) string {
+	var ua x509.UnknownAuthorityError
+	var hn x509.HostnameError
+	var ci x509.CertificateInvalidError
+	switch {
+	case errors.As(err, &ua):
+		return "issuer not trusted by this machine"
+	case errors.As(err, &hn):
+		return "name does not match"
+	case errors.As(err, &ci) && ci.Reason == x509.Expired:
+		return "expired or not yet valid"
+	case err != nil:
+		return "verification failed"
+	default:
+		return ""
+	}
 }
 
 // probeEdge discovers edge endpoints and records one handshake per endpoint.
@@ -155,7 +202,7 @@ func (s *scan) endpointFindings(ep Endpoint, obs TLSObservation) {
 	r := ep.Source
 	s.add("Crypto.EndpointTLS", incident.SeverityInfo,
 		what+" TLS",
-		fmt.Sprintf("%s · key exchange %s · cert %s", tlsVersionName(obs.Version), kexName(obs.KeyExchange), obs.Leaf.Label()),
+		endpointSummary(obs),
 		r, "Inventory")
 	s.countKey(obs.Leaf.Label())
 	s.tlsPosture("Crypto.Endpoint", what, obs, r,
@@ -302,4 +349,15 @@ func isTLSPort(p corev1.ServicePort) bool {
 	}
 	name := strings.ToLower(p.Name)
 	return p.Port == 443 || p.Port == 8443 || strings.Contains(name, "https") || strings.Contains(name, "tls")
+}
+
+func endpointSummary(obs TLSObservation) string {
+	msg := fmt.Sprintf("%s · key exchange %s · cert %s", tlsVersionName(obs.Version), kexName(obs.KeyExchange), obs.Leaf.Label())
+	switch {
+	case obs.Verified:
+		msg += " · trusted"
+	case obs.VerifyError != "":
+		msg += " · not trusted here: " + obs.VerifyError
+	}
+	return msg
 }

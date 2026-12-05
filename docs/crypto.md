@@ -97,10 +97,12 @@ What it does and does not do:
   split DNS show up as unreachable, not as findings.
 - One handshake per endpoint, 4 s timeout, at most 4 at a time and 25 in total
   (the rest is listed under `degraded`). No application data is sent.
-- The certificate is recorded, not trusted, so self-signed and expired
-  certificates are still reported.
-- It reports the version the server **chose**. A server that prefers TLS 1.3 but
-  still accepts TLS 1.0 is not detected; use a dedicated TLS scanner for that.
+- Certificates are verified against this machine's roots as usual. When
+  verification fails (private CA, self-signed, wrong name, expired) the handshake
+  is still reported, marked "not trusted here" with the reason.
+- kprompt offers TLS 1.2 and 1.3 only. A server that cannot speak either is
+  reported as `Crypto.EndpointLegacyTLS`. A server that prefers TLS 1.3 but still
+  accepts TLS 1.0 is not detected; use a dedicated TLS scanner for that.
 - In-cluster `ClusterIP` Services are not probed: reaching them would need
   port-forward (`create` on `pods/portforward`).
 
