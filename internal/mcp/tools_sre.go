@@ -51,10 +51,7 @@ func cryptoSchema() map[string]any {
 				"type":        "string",
 				"description": "Optional namespace. Omit for a cluster-wide scan (includes API server and kubeconfig checks).",
 			},
-			"context": map[string]any{
-				"type":        "string",
-				"description": "Optional kubeconfig context override.",
-			},
+			"context": contextProperty(),
 		},
 	}
 }
@@ -77,10 +74,7 @@ func sreSchema(targetDesc string) map[string]any {
 				"type":        "string",
 				"description": "Optional namespace override.",
 			},
-			"context": map[string]any{
-				"type":        "string",
-				"description": "Optional kubeconfig context override.",
-			},
+			"context": contextProperty(),
 		},
 		"required": []any{"target"},
 	}
@@ -96,5 +90,13 @@ func (s *Server) sreHandler(promptFmt string) func(context.Context, map[string]a
 		}
 		prompt := fmt.Sprintf(promptFmt, target)
 		return s.runPromptJSON(ctx, prompt, strArg(args, "namespace"), strArg(args, "context"))
+	}
+}
+
+// contextProperty is the shared optional kubeconfig context input.
+func contextProperty() map[string]any {
+	return map[string]any{
+		"type":        "string",
+		"description": "Optional kubeconfig context override.",
 	}
 }
