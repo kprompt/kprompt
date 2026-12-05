@@ -74,7 +74,7 @@ func FromCrypto(ctx context.Context, dyn dynamic.Interface, inv incident.Investi
 			}
 		case "Crypto.MeshMTLSPermissiveDefault":
 			guide(f.Code, "Make mTLS STRICT one namespace at a time",
-				"crypto audit -n <namespace>",
+				"",
 				"Mesh-wide STRICT is not auto-patched: apply STRICT per namespace once every client there has a sidecar, then add a STRICT PeerAuthentication in istio-system")
 		case "Crypto.MeshMTLSDisabled":
 			guide(f.Code, "Re-enable mTLS",
@@ -102,13 +102,15 @@ func FromCrypto(ctx context.Context, dyn dynamic.Interface, inv incident.Investi
 		}
 	}
 
+	// Plan suggestions carry no Prompt: the hint would read `kprompt "..." --approve`,
+	// and --approve on a crypto audit approves every offered plan, STRICT included.
+	// Each plan is offered for approval right after the list instead.
 	var out []Suggestion
 	if len(certActions) > 0 {
 		plan := cryptoPlan(certActions, fmt.Sprintf("Shorten lifetimes / rotate keys on %d cert-manager Certificate(s)", len(certActions)))
 		out = append(out, Suggestion{
 			Code:    "Crypto.CertManagerMigration",
 			Title:   "Short-lived certificates with a new key on every renewal",
-			Prompt:  "crypto audit",
 			Plan:    &plan,
 			Summary: plan.Summary + ". If a Certificate is managed in Git or Helm, change it there too or it will be reverted",
 		})
@@ -206,7 +208,6 @@ func strictMeshPlan(ctx context.Context, dyn dynamic.Interface, ref *incident.Re
 	return &Suggestion{
 		Code:    "Crypto.MeshStrict",
 		Title:   "Refuse plaintext in " + ref.Namespace,
-		Prompt:  "crypto audit -n " + ref.Namespace,
 		Plan:    &plan,
 		Summary: plan.Summary + ". Check that every client of these workloads has a sidecar first",
 	}, nil

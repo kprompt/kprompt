@@ -145,6 +145,12 @@ If a Certificate or PeerAuthentication is managed in Git or Helm, change it ther
 too, or your GitOps tool will revert the patch.
 
 `-o json` and the MCP tool stay read-only: no plan is offered or applied.
+
+The kind e2e test `TestCryptoAuditOnKind` (CR-007) runs the inventory and the
+plans against a real API server, using minimal cert-manager, Gateway API and
+Istio CRDs without their controllers: it approves the cert-manager plan,
+declines STRICT, and checks both outcomes. It does not cover what cert-manager or
+istiod do after the patch.
 `--approve` approves every offered plan, as with `audit`.
 
 ## MCP

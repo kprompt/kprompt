@@ -73,7 +73,7 @@ jobs:
         if: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.run_full_e2e_tests == 'smoke') }}
         run: >
           go test -tags=e2e ./test/e2e/
-          -run 'TestGenericReadMatrixOnKind|TestDeployRedisOnKind|TestAgentWatchPodsEvents'
+          -run 'TestGenericReadMatrixOnKind|TestDeployRedisOnKind|TestAgentWatchPodsEvents|TestCryptoAuditOnKind'
           -count=1 -v -timeout 10m
       - name: E2E full
         # Weekly Sunday cron, or workflow_dispatch → full (docs/assurance.md)
