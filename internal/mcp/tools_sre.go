@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/kprompt/kprompt/internal/config"
 )
 
 // registerSRETools wires the read-only AI SRE reasoning tools (ADR-0024, T-069).
@@ -36,7 +38,7 @@ func (s *Server) registerSRETools() {
 	})
 	s.register(toolDef{
 		Name:        "kprompt.crypto",
-		Description: "Cryptography inventory (CR-003): API server TLS version and key exchange (hybrid ML-KEM or classical), kubeconfig client cert, cert-manager lifetimes, TLS Secret keys and expiry (public cert only), Ingress/Gateway TLS, retired ingress-nginx. Cluster-wide unless namespace is set. Returns an investigation PlanResult. Read-only.",
+		Description: "Cryptography inventory (CR-003): API server TLS version and key exchange (hybrid ML-KEM or classical), kubeconfig client cert, cert-manager lifetimes, TLS Secret keys and expiry (public cert only), Ingress/Gateway TLS, retired ingress-nginx, Istio/Linkerd mTLS, etcd encryption at rest, Trivy crypto-library CVEs; probe=true adds edge TLS handshakes. Cluster-wide unless namespace is set. Returns an investigation PlanResult. Read-only.",
 		InputSchema: cryptoSchema(),
 		Handler:     s.handleCrypto,
 	})
@@ -52,13 +54,20 @@ func cryptoSchema() map[string]any {
 				"description": "Optional namespace. Omit for a cluster-wide scan (includes API server and kubeconfig checks).",
 			},
 			"context": contextProperty(),
+			"probe": map[string]any{
+				"type":        "boolean",
+				"description": "Opt in to one TLS handshake per edge endpoint (Ingress TLS hosts, Gateway HTTPS/TLS listeners, LoadBalancer Services) from the machine running kprompt. Opens network connections; changes nothing. Default false.",
+			},
 		},
 	}
 }
 
 // handleCrypto runs the read-only crypto inventory through the pipeline.
 func (s *Server) handleCrypto(ctx context.Context, args map[string]any) (string, error) {
-	return s.runPromptJSON(ctx, "crypto audit", strings.TrimSpace(strArg(args, "namespace")), strArg(args, "context"))
+	probe, _ := args["probe"].(bool)
+	return s.runPromptJSONWith(ctx, "crypto audit", strings.TrimSpace(strArg(args, "namespace")), strArg(args, "context"), func(cfg *config.Resolved) {
+		cfg.Probe = probe
+	})
 }
 
 // sreSchema builds the shared input schema for target-based SRE tools.

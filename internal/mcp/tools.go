@@ -93,6 +93,11 @@ func (s *Server) handleRead(ctx context.Context, args map[string]any) (string, e
 // forced on top of baseDeps, so no mutation is ever applied over MCP, regardless
 // of the prompt's intent (ADR-0024 §3).
 func (s *Server) runPromptJSON(ctx context.Context, prompt, ns, kctx string) (string, error) {
+	return s.runPromptJSONWith(ctx, prompt, ns, kctx, nil)
+}
+
+// runPromptJSONWith is runPromptJSON with a hook to set per-tool options.
+func (s *Server) runPromptJSONWith(ctx context.Context, prompt, ns, kctx string, opts func(*config.Resolved)) (string, error) {
 	file, err := config.LoadFile()
 	if err != nil {
 		return "", err
@@ -101,6 +106,9 @@ func (s *Server) runPromptJSON(ctx context.Context, prompt, ns, kctx string) (st
 	cfg.Output = "json"
 	cfg.NamespaceFromCLI = ns != ""
 	cfg.ContextFromCLI = kctx != ""
+	if opts != nil {
+		opts(&cfg)
+	}
 
 	isTTY := false
 	deps := s.baseDeps

@@ -22,6 +22,7 @@ var (
 	version            = "0.0.0-dev"
 	approve            bool
 	approveEachContext bool
+	probeFlag          bool
 	waitFlag           bool
 	timeout            time.Duration
 	provider           string
@@ -65,6 +66,7 @@ Bare kprompt (no args) prints a readiness coach. Full help: kprompt --help · kp
 			cfg.Timeout = timeout
 			cfg.Output = outputFmt
 			cfg.ApproveEachContext = approveEachContext
+			cfg.Probe = probeFlag
 			cfg.NamespaceFromCLI = cmd.Flags().Changed("namespace")
 			cfg.ContextFromCLI = cmd.Flags().Changed("context") || cmd.Flags().Changed("contexts")
 			if cmd.Flags().Changed("theme") {
@@ -107,6 +109,7 @@ Bare kprompt (no args) prints a readiness coach. Full help: kprompt --help · kp
 
 	root.PersistentFlags().BoolVar(&approve, "approve", false, "apply the plan without interactive confirmation")
 	root.PersistentFlags().BoolVar(&approveEachContext, "approve-each-context", false, "apply a mutating plan to every --contexts entry (explicit; not implied by --approve)")
+	root.PersistentFlags().BoolVar(&probeFlag, "probe", false, "crypto audit: also complete one TLS handshake with each edge endpoint (Ingress, Gateway, LoadBalancer); opens network connections, changes nothing")
 	root.PersistentFlags().BoolVar(&waitFlag, "wait", false, "after apply, wait for Deployment/StatefulSet/DaemonSet rollout to complete")
 	root.PersistentFlags().DurationVar(&timeout, "timeout", 5*time.Minute, "timeout for --wait (default 5m)")
 	root.PersistentFlags().StringVar(&provider, "provider", "", "LLM provider (openai|anthropic|gemini|groq|xai|cerebras|mistral|deepseek|moonshot|qwen|openrouter|together|fireworks|hetzner|ollama|lmstudio|azure|openai-compatible)")
