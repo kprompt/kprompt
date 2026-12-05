@@ -1,0 +1,320 @@
+// Package cryptoaudit runs a read-only cryptography inventory for one cluster (CR-002).
+//
+// It reports which TLS versions, key exchanges, and certificate keys are in use
+// (API server, kubeconfig, cert-manager, TLS Secrets, Ingress / Gateway API) as
+// ADR-0014 Investigation findings. It never mutates and never prints key material:
+// only public certificate data (tls.crt) is parsed.
+//
+// Scope is honest: it does not claim "quantum-safe". The actionable post-quantum
+// step today is hybrid ML-KEM key exchange in TLS 1.3; certificate (signature)
+// migration is reported as inventory only.
+package cryptoaudit
+
+import (
+	"context"
+	"crypto/tls"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	"github.com/kprompt/kprompt/internal/incident"
+)
+
+// readFile is swappable in tests.
+var readFile = os.ReadFile
+
+const (
+	// expirySoon is the window for "expiring soon" findings.
+	expirySoon = 30 * 24 * time.Hour
+	// longLivedClientCert flags kubeconfig client certs valid for more than a year.
+	longLivedClientCert = 365 * 24 * time.Hour
+	// longCertDuration flags cert-manager Certificates longer than the 90-day default.
+	longCertDuration = 90 * 24 * time.Hour
+)
+
+// Request scopes a crypto scan to one namespace or the whole cluster.
+type Request struct {
+	Namespace string // empty = cluster-wide
+	Prompt    string
+}
+
+// Analyzer reads cluster objects and emits Investigation findings.
+type Analyzer struct {
+	Client  kubernetes.Interface
+	Dynamic dynamic.Interface // optional: cert-manager and Gateway API checks degrade without it
+	Config  *rest.Config      // optional: API server and kubeconfig checks degrade without it
+
+	// ProbeAPIServer overrides the API server handshake (tests). Nil uses ProbeAPIServer(Config).
+	ProbeAPIServer func(ctx context.Context) (TLSObservation, error)
+	// Now overrides the clock (tests).
+	Now func() time.Time
+}
+
+// Run returns crypto findings for the cluster or one namespace.
+// Cluster-level checks (API server, kubeconfig, ingress-nginx config) run only cluster-wide.
+func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation, error) {
+	if a == nil || a.Client == nil {
+		return incident.Investigation{}, fmt.Errorf("cryptoaudit: client required")
+	}
+	ns := strings.TrimSpace(req.Namespace)
+	out := incident.NewInvestigation(req.Prompt, ns)
+	if ns == "" {
+		out.Namespace = "all"
+		out.Target = &incident.ResourceRef{Kind: "Cluster", Name: "cluster"}
+	} else {
+		out.Target = &incident.ResourceRef{Kind: "Namespace", Name: ns, Namespace: ns}
+	}
+
+	s := &scan{a: a, out: &out, ns: ns, now: a.now(), keys: map[string]int{}}
+	if ns == "" {
+		s.apiServer(ctx)
+		s.kubeconfig()
+	}
+	if err := s.certManager(ctx); err != nil {
+		return incident.Investigation{}, err
+	}
+	if err := s.tlsSecrets(ctx); err != nil {
+		return incident.Investigation{}, err
+	}
+	if err := s.ingresses(ctx); err != nil {
+		return incident.Investigation{}, err
+	}
+	if err := s.gateways(ctx); err != nil {
+		return incident.Investigation{}, err
+	}
+	s.inventory()
+
+	n := 0
+	for _, f := range out.Findings {
+		if f.Severity != incident.SeverityInfo {
+			n++
+		}
+	}
+	scope := "cluster-wide"
+	if ns != "" {
+		scope = "namespace " + ns
+	}
+	out.Summary = fmt.Sprintf("%d crypto finding(s) (%s)", n, scope)
+	if n == 0 {
+		out.Summary += "; no issues matched MVP rules"
+	}
+	out.Confidence = 0.85
+	if len(out.Degraded) > 0 {
+		out.Confidence = 0.7
+	}
+	out.SuggestedPlanHint = "Review findings first. Migration plans (TLS minimums, hybrid key exchange, certificate lifetimes) are PlanResult-shaped and require approval; this scan never applies changes."
+
+	sortInvestigation(&out)
+	if err := incident.ValidateInvestigation(out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (a *Analyzer) now() time.Time {
+	if a.Now != nil {
+		return a.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// scan carries per-run state.
+type scan struct {
+	a    *Analyzer
+	out  *incident.Investigation
+	ns   string
+	now  time.Time
+	keys map[string]int // key algorithm label → count (inventory)
+}
+
+func (s *scan) degrade(area string) {
+	s.out.Degraded = appendUnique(s.out.Degraded, area)
+}
+
+func (s *scan) countKey(label string) {
+	if label != "" {
+		s.keys[label]++
+	}
+}
+
+// apiServer checks the negotiated TLS version, key exchange, and serving cert.
+func (s *scan) apiServer(ctx context.Context) {
+	probe := s.a.ProbeAPIServer
+	if probe == nil {
+		if s.a.Config == nil {
+			s.degrade("apiserver-tls")
+			return
+		}
+		probe = func(ctx context.Context) (TLSObservation, error) {
+			return ProbeAPIServer(ctx, s.a.Config, 5*time.Second)
+		}
+	}
+	obs, err := probe(ctx)
+	if err != nil {
+		s.degrade("apiserver-tls")
+		return
+	}
+	ref := ref("APIServer", obs.Endpoint, "")
+	kex := obs.KeyExchange.String()
+	if obs.KeyExchange == 0 {
+		kex = "unknown"
+	}
+	s.add("Crypto.APIServerTLS", incident.SeverityInfo,
+		"API server TLS",
+		fmt.Sprintf("%s · key exchange %s · serving cert %s", tlsVersionName(obs.Version), kex, obs.Leaf.Label()),
+		ref, "Inventory")
+	s.countKey(obs.Leaf.Label())
+
+	switch {
+	case obs.Version != 0 && obs.Version < tls.VersionTLS12:
+		s.add("Crypto.APIServerLegacyTLS", incident.SeverityHigh,
+			"API server negotiated a legacy TLS version",
+			fmt.Sprintf("negotiated %s; TLS 1.2 is the minimum and TLS 1.3 is needed for hybrid post-quantum key exchange", tlsVersionName(obs.Version)),
+			ref, "LegacyTLS")
+	case obs.Version == tls.VersionTLS12:
+		s.add("Crypto.APIServerTLS12", incident.SeverityLow,
+			"API server negotiated TLS 1.2",
+			"TLS 1.2 cannot carry hybrid post-quantum key exchange; TLS 1.3 can",
+			ref, "TLS12")
+	}
+	if obs.Version >= tls.VersionTLS13 && obs.KeyExchange != 0 && !hybridPQ(obs.KeyExchange) {
+		s.add("Crypto.APIServerClassicalKeyExchange", incident.SeverityLow,
+			"API server key exchange is classical only",
+			fmt.Sprintf("negotiated %s, not a hybrid ML-KEM group. Recorded TLS traffic could be decrypted later by a cryptographically relevant quantum computer. Common causes: an API server built with Go older than 1.24, or a load balancer/proxy terminating TLS in front of it", kex),
+			ref, "ClassicalKeyExchange")
+	}
+	s.certExpiry("Crypto.APIServerCert", "API server serving certificate", obs.Leaf, ref)
+}
+
+// kubeconfig checks the current context's client certificate, if it uses one.
+func (s *scan) kubeconfig() {
+	if s.a.Config == nil {
+		return
+	}
+	cert, err := clientCertFromConfig(s.a.Config)
+	if err != nil {
+		s.degrade("kubeconfig-client-cert")
+		return
+	}
+	if cert == nil {
+		return // token, exec plugin, or auth provider: no client certificate to inspect
+	}
+	info := describeCert(cert)
+	r := ref("KubeconfigClientCertificate", info.Subject, "")
+	s.countKey(info.Label())
+	s.add("Crypto.KubeconfigClientCert", incident.SeverityInfo,
+		"kubeconfig client certificate",
+		fmt.Sprintf("%s · valid until %s", info.Label(), info.NotAfter.Format("2006-01-02")),
+		r, "Inventory")
+	if info.NotAfter.Sub(info.NotBefore) > longLivedClientCert {
+		s.add("Crypto.KubeconfigClientCertLongLived", incident.SeverityMedium,
+			"kubeconfig client certificate is long-lived",
+			fmt.Sprintf("valid for %d days; client certificates cannot be revoked by Kubernetes, so prefer short-lived credentials (OIDC or exec plugins)", int(info.NotAfter.Sub(info.NotBefore).Hours()/24)),
+			r, "LongLived")
+	}
+	s.certExpiry("Crypto.KubeconfigClientCert", "kubeconfig client certificate", info, r)
+}
+
+// certExpiry adds Expired / ExpiringSoon findings for one certificate.
+func (s *scan) certExpiry(codePrefix, what string, info CertInfo, r *incident.ResourceRef) {
+	if info.NotAfter.IsZero() {
+		return
+	}
+	left := info.NotAfter.Sub(s.now)
+	switch {
+	case left <= 0:
+		s.add(codePrefix+"Expired", incident.SeverityHigh,
+			what+" has expired",
+			"expired on "+info.NotAfter.Format("2006-01-02"),
+			r, "Expired")
+	case left < expirySoon:
+		s.add(codePrefix+"ExpiringSoon", incident.SeverityMedium,
+			what+" expires soon",
+			fmt.Sprintf("expires on %s (%d days left)", info.NotAfter.Format("2006-01-02"), int(left.Hours()/24)),
+			r, "ExpiringSoon")
+	}
+}
+
+// inventory adds one info finding with key algorithm counts across everything seen.
+func (s *scan) inventory() {
+	if len(s.keys) == 0 {
+		return
+	}
+	labels := make([]string, 0, len(s.keys))
+	for k := range s.keys {
+		labels = append(labels, k)
+	}
+	sort.Strings(labels)
+	parts := make([]string, 0, len(labels))
+	for _, k := range labels {
+		parts = append(parts, fmt.Sprintf("%s ×%d", k, s.keys[k]))
+	}
+	msg := "certificate keys seen: " + strings.Join(parts, ", ")
+	msg += ". No post-quantum (ML-DSA) certificates are expected yet; keep issuance automated so keys can be swapped when CAs support it"
+	s.add("Crypto.KeyInventory", incident.SeverityInfo, "Certificate key inventory", msg, nil, "Inventory")
+}
+
+func (s *scan) add(code, severity, title, message string, r *incident.ResourceRef, reason string) {
+	f := incident.Finding{Code: code, Severity: severity, Title: title, Message: message}
+	if r != nil {
+		f.Namespace = r.Namespace
+		f.Evidence = []incident.EvidenceRef{{
+			Type:     incident.EvidenceObject,
+			Resource: r,
+			Reason:   reason,
+			Message:  message,
+			Source:   "kubernetes",
+		}}
+	}
+	s.out.Findings = append(s.out.Findings, f)
+}
+
+func ref(kind, name, ns string) *incident.ResourceRef {
+	if name == "" {
+		name = "(unknown)"
+	}
+	return &incident.ResourceRef{Kind: kind, Name: name, Namespace: ns}
+}
+
+func sortInvestigation(out *incident.Investigation) {
+	sort.SliceStable(out.Findings, func(i, j int) bool {
+		a, b := out.Findings[i], out.Findings[j]
+		if a.Severity != b.Severity {
+			return severityRank(a.Severity) > severityRank(b.Severity)
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Title < b.Title
+	})
+}
+
+func severityRank(s string) int {
+	switch s {
+	case incident.SeverityCritical:
+		return 5
+	case incident.SeverityHigh:
+		return 4
+	case incident.SeverityMedium:
+		return 3
+	case incident.SeverityLow:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func appendUnique(list []string, item string) []string {
+	for _, existing := range list {
+		if existing == item {
+			return list
+		}
+	}
+	return append(list, item)
+}
