@@ -123,7 +123,7 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 	if len(out.Degraded) > 0 {
 		out.Confidence = 0.7
 	}
-	out.SuggestedPlanHint = "Review findings first. Migration plans (TLS minimums, hybrid key exchange, certificate lifetimes) are PlanResult-shaped and require approval; this scan never applies changes."
+	out.SuggestedPlanHint = "Review findings first. The scan never applies changes. In a terminal, kprompt then offers each supported migration (cert-manager lifetimes and key rotation, Istio STRICT mTLS) as its own plan that needs your approval; edge TLS minimums and hybrid key exchange are guidance only for now."
 
 	sortInvestigation(&out)
 	if err := incident.ValidateInvestigation(out); err != nil {

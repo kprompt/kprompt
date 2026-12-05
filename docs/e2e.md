@@ -19,7 +19,7 @@ go test -tags=e2e ./test/e2e/ -run 'TestGenericReadMatrixOnKind|TestListDeployme
 
 | Trigger | Suite |
 |---------|--------|
-| `push` / `pull_request` | **Smoke** — `TestGenericReadMatrixOnKind`, `TestDeployRedisOnKind`, `TestAgentWatchPodsEvents` (10m) |
+| `push` / `pull_request` | **Smoke** — `TestGenericReadMatrixOnKind`, `TestDeployRedisOnKind`, `TestAgentWatchPodsEvents`, `TestCryptoAuditOnKind` (10m) |
 | `schedule` (Sunday 07:00 UTC) | **Full** `./test/e2e/` (15m) — release assurance |
 | `workflow_dispatch` → `full` | Full `./test/e2e/` (15m) |
 | Dependabot PRs | Job skipped |

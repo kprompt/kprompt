@@ -46,7 +46,7 @@ Kind smoke (optional, same subset as CI):
 
 ```bash
 go test -tags=e2e ./test/e2e/ \
-  -run 'TestGenericReadMatrixOnKind|TestDeployRedisOnKind|TestAgentWatchPodsEvents' \
+  -run 'TestGenericReadMatrixOnKind|TestDeployRedisOnKind|TestAgentWatchPodsEvents|TestCryptoAuditOnKind' \
   -count=1 -v -timeout 10m
 ```
 
