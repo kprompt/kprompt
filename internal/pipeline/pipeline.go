@@ -912,11 +912,12 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 				return err
 			}
 			doc = doc.WithInvestigationResult(invDoc)
-			if !jsonMode {
-				ui.PrintInvestigation(out, invDoc, cluster.ExplainReport{})
-			}
 			applied = true
-			return nil
+			if jsonMode {
+				return nil
+			}
+			ui.PrintInvestigation(out, invDoc, cluster.ExplainReport{})
+			return offerCryptoMigrations(ctx, out, cfg, deps, optionalDynamic(deps.Dynamic, restCfg), invDoc)
 		case intent.KindAudit:
 			req, err := hygieneAuditFromPlan(plan, cfg.Prompt)
 			if err != nil {

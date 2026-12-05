@@ -1,0 +1,46 @@
+package planner
+
+import (
+	"k8s.io/apimachinery/pkg/runtime/schema"
+)
+
+// mergePatchTarget is a custom resource kind that OpMergePatch may change, with
+// the only field paths a patch may set (CR-006).
+type mergePatchTarget struct {
+	resource string
+	fields   []string
+}
+
+var mergePatchTargets = map[schema.GroupKind]mergePatchTarget{
+	{Group: "cert-manager.io", Kind: "Certificate"}: {
+		resource: "certificates",
+		fields:   []string{"spec.duration", "spec.renewBefore", "spec.privateKey.rotationPolicy"},
+	},
+	{Group: "security.istio.io", Kind: "PeerAuthentication"}: {
+		resource: "peerauthentications",
+		fields:   []string{"spec.mtls.mode"},
+	},
+}
+
+// MergePatchGVR resolves the resource for an OpMergePatch object. ok is false
+// for any kind outside the CR-006 allowlist.
+func MergePatchGVR(obj ObjectRef) (schema.GroupVersionResource, bool) {
+	gv, err := schema.ParseGroupVersion(obj.APIVersion)
+	if err != nil || gv.Version == "" {
+		return schema.GroupVersionResource{}, false
+	}
+	t, ok := mergePatchTargets[schema.GroupKind{Group: gv.Group, Kind: obj.Kind}]
+	if !ok {
+		return schema.GroupVersionResource{}, false
+	}
+	return gv.WithResource(t.resource), true
+}
+
+// MergePatchFields lists the dotted field paths an OpMergePatch may set on obj.
+func MergePatchFields(obj ObjectRef) []string {
+	gv, err := schema.ParseGroupVersion(obj.APIVersion)
+	if err != nil {
+		return nil
+	}
+	return mergePatchTargets[schema.GroupKind{Group: gv.Group, Kind: obj.Kind}].fields
+}

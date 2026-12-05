@@ -37,6 +37,10 @@ const (
 	OpArchitecture       Op = "architecture"
 	OpLearn              Op = "learn"
 	OpDrift              Op = "drift"
+	// OpMergePatch applies Action.Manifest as a JSON merge patch to one named
+	// custom resource through the dynamic client (CR-006 crypto migration plans).
+	// Safety allows it only for the kinds and fields in MergePatchFields.
+	OpMergePatch Op = "merge-patch"
 )
 
 // ObjectRef is a Kubernetes object identity.
