@@ -152,6 +152,9 @@ func EvaluatePlan(plan planner.ExecutionPlan) Result {
 	if gitopsDenied := evaluateGitOpsPlan(plan); gitopsDenied.Denied {
 		return gitopsDenied
 	}
+	if mp, ok := evaluateMergePatchPlan(plan); ok {
+		return mp
+	}
 	switch plan.Intent.Kind {
 	case intent.KindDelete:
 		return Result{Risk: RiskHigh, Message: "Delete requires approval"}

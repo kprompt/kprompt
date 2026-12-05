@@ -3,8 +3,10 @@
 `crypto` is a read-only cryptography inventory for one cluster (CR-002 · CR-003).
 It answers "which TLS versions, key exchanges and certificate keys are we running,
 and what expires soon?" and emits an ADR-0014 `Investigation` with `Crypto.*`
-findings. It never mutates, and it never reads or prints private keys: only the
-public `tls.crt` of each Secret is parsed.
+findings. The scan itself never mutates, and it never reads or prints private
+keys: only the public `tls.crt` of each Secret is parsed. In a terminal it can
+then offer [migration plans](#migration-plans-approve-gated), each applied only
+after you approve it.
 
 ```bash
 kprompt "crypto audit"                         # cluster-wide (default)
@@ -105,6 +107,45 @@ What it does and does not do:
   accepts TLS 1.0 is not detected; use a dedicated TLS scanner for that.
 - In-cluster `ClusterIP` Services are not probed: reaching them would need
   port-forward (`create` on `pods/portforward`).
+
+## Migration plans (approve-gated)
+
+After the report, a terminal run lists follow-ups and offers each migration plan
+on its own: safety check, diff, your approval, then a JSON merge patch and a
+read-back of the patched fields (CR-006). Declining one plan moves on to the next.
+
+| Finding | Plan | Risk |
+|---------|------|------|
+| `Crypto.CertManagerLongDuration` | Certificate `spec.duration` → 90 days; `spec.renewBefore` → 30 days when it was set longer | medium |
+| `Crypto.CertManagerKeyReuse` | Certificate `spec.privateKey.rotationPolicy` → `Always` | medium |
+| `Crypto.MeshMTLSPermissive` | PeerAuthentication `spec.mtls.mode` `PERMISSIVE` → `STRICT`, one plan per object | high: callers without a sidecar are refused |
+
+All cert-manager changes are one plan; each PeerAuthentication is its own plan.
+Changing a Certificate's lifetime may make cert-manager renew it right away.
+
+What kprompt will not patch:
+
+- Certificates generated from an Ingress or Gateway (cert-manager shim): set the
+  `cert-manager.io/duration`, `cert-manager.io/renew-before` and
+  `cert-manager.io/private-key-rotation-policy` annotations there instead.
+- The mesh-wide PeerAuthentication in `istio-system`, and `DISABLE` modes: go
+  STRICT one namespace at a time, by hand for the mesh default.
+- ingress-nginx: it is retired; the follow-up points to the read-only
+  `migrate ingress to gateway api` recipe.
+- Edge TLS version and key-exchange policy (TLS 1.3 minimum, `X25519MLKEM768`
+  first): not shipped yet, reported as guidance.
+
+The safety layer allows a merge patch only on these kinds and fields
+(`spec.duration`, `spec.renewBefore`, `spec.privateKey.rotationPolicy`,
+`spec.mtls.mode`), only towards the safer value (`Always`, `STRICT`, durations
+of at least 1h with `renewBefore` shorter than `duration`), on one named object
+in a namespace, and never removes a field. Anything else is denied.
+
+If a Certificate or PeerAuthentication is managed in Git or Helm, change it there
+too, or your GitOps tool will revert the patch.
+
+`-o json` and the MCP tool stay read-only: no plan is offered or applied.
+`--approve` approves every offered plan, as with `audit`.
 
 ## MCP
 
