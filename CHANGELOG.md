@@ -2,7 +2,11 @@
 
 All notable changes to kprompt are documented here. Versions follow [GitHub Releases](https://github.com/kprompt/kprompt/releases).
 
-## Unreleased
+## [v1.4.0](https://github.com/kprompt/kprompt/releases/tag/v1.4.0) — 2026-12-06
+
+Traefik TLS in the crypto audit. `kprompt "crypto audit"` now checks Traefik `TLSOption` resources and, in a terminal, offers approve-gated plans for a TLS 1.3 minimum and hybrid ML-KEM key exchange, gated on the Traefik version read from the pod image.
+
+**Upgrading from v1.3.0:** no config or flag changes. The `merge-patch` allowlist gains one kind (Traefik `TLSOption`, two fields, no create); nothing that was allowed before is now denied.
 
 ### New
 
