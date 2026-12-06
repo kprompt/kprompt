@@ -23,6 +23,9 @@ func newHistoryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "history",
 		Short: "List recent prompts and plans",
+		Example: `  kprompt history
+  kprompt history --limit 50
+  kprompt history --kind plan`,
 		Long:  "Reads append-only ~/.kprompt/history.jsonl (no secrets or manifests).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			filterNs = ""

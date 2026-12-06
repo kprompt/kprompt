@@ -12,6 +12,9 @@ func newConfigCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Show or update non-secret kprompt settings",
+		Example: `  kprompt config
+  kprompt config set provider anthropic
+  kprompt config alias set prod gke_myproj_us-central1_prod`,
 		Long:  "Reads/writes ~/.kprompt/config.yaml. API keys are never stored or printed — only env status (set/unset).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			view, err := config.BuildView()
@@ -48,6 +51,8 @@ func newConfigAliasCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "alias",
 		Short: "Manage cluster context aliases (prod → kubeconfig context)",
+		Example: `  kprompt config alias
+  kprompt config alias set prod gke_myproj_us-central1_prod`,
 		Long:  "Aliases let --context prod (or prompt phrases) resolve to a real kubeconfig context. Optional require_alias_match refuses mutate when kubectl current-context differs.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f, err := config.LoadFile()
