@@ -4,6 +4,12 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 ## Unreleased
 
+## [v1.2.0](https://github.com/kprompt/kprompt/releases/tag/v1.2.0) — 2026-12-06
+
+Cryptography inventory and post-quantum readiness. `kprompt "crypto audit"` lists the TLS versions, key exchanges and certificates a cluster uses, read-only. In a terminal it then offers a few small migrations as plans a human approves. It does not claim "quantum-safe".
+
+**Upgrading from v1.1.0:** no config or flag changes. The new `--probe` flag is opt-in. The safety layer gains one allowlisted operation (`merge-patch`); nothing that was allowed before is now denied.
+
 ### New
 
 - **`crypto` — cryptography inventory and post-quantum readiness (CR-002 … CR-007)** — `kprompt "crypto audit"` (or "post-quantum readiness", "which TLS versions are we using?", "expiring certificates") returns a read-only `Investigation` with `Crypto.*` findings: API server TLS version and key exchange (hybrid ML-KEM `X25519MLKEM768` or classical), kubeconfig client cert, cert-manager Certificate lifetimes and key rotation, TLS Secrets (public `tls.crt` only, never the key), Ingress / Gateway API TLS (with Envoy Gateway's TLS minimum and key-exchange groups), ingress-nginx (retired) and its TLS settings, Istio and Linkerd mTLS, etcd encryption at rest, and Trivy Operator CVEs in crypto libraries. Areas it cannot read are listed as degraded, not guessed. It does not claim "quantum-safe". See [docs/crypto.md](./docs/crypto.md).
