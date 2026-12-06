@@ -87,8 +87,12 @@ func newDynamic(objs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClie
 		peerAuthGVR:        "PeerAuthenticationList",
 		peerAuthV1beta1GVR: "PeerAuthenticationList",
 		vulnReportGVR:      "VulnerabilityReportList",
+		gatewayClassGVR:    "GatewayClassList",
+		ClientTrafficGVR:   "ClientTrafficPolicyList",
 	})
 	byKind := map[string]schema.GroupVersionResource{
+		"GatewayClass":        gatewayClassGVR,
+		"ClientTrafficPolicy": ClientTrafficGVR,
 		"Certificate":         certificateGVR,
 		"Gateway":             gatewayGVR,
 		"PeerAuthentication":  peerAuthGVR,

@@ -58,3 +58,42 @@ func TestApplyMergePatchRefusesOtherKinds(t *testing.T) {
 		t.Fatal("nil dynamic client must fail")
 	}
 }
+
+func TestApplyMergePatchCreatesMissingPolicy(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "gateway.envoyproxy.io", Version: "v1alpha1", Resource: "clienttrafficpolicies"}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "ClientTrafficPolicyList"})
+	obj := planner.ObjectRef{APIVersion: "gateway.envoyproxy.io/v1alpha1", Kind: "ClientTrafficPolicy", Name: "kprompt-tls-web", Namespace: "prod"}
+	create := `{"apiVersion":"gateway.envoyproxy.io/v1alpha1","kind":"ClientTrafficPolicy","metadata":{"name":"kprompt-tls-web","namespace":"prod"},"spec":{"targetRefs":[{"group":"gateway.networking.k8s.io","kind":"Gateway","name":"web"}],"tls":{"minVersion":"1.3"}}}`
+	plans := []planner.ExecutionPlan{
+		{Actions: []planner.Action{{Op: planner.OpMergePatch, Object: obj, Manifest: `{"spec":{"tls":{"minVersion":"1.3"}}}`, Create: create}}},
+		{Actions: []planner.Action{{Op: planner.OpMergePatch, Object: obj, Manifest: `{"spec":{"tls":{"ecdhCurves":["X25519MLKEM768","X25519","P-256"]}}}`, Create: create}}},
+	}
+	for _, p := range plans {
+		if _, err := ApplyMergePatch(context.Background(), dyn, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := dyn.Resource(gvr).Namespace("prod").Get(context.Background(), "kprompt-tls-web", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _, _ := unstructured.NestedString(got.Object, "spec", "tls", "minVersion"); v != "1.3" {
+		t.Fatalf("second plan dropped minVersion: %v", got.Object)
+	}
+	if c, _, _ := unstructured.NestedStringSlice(got.Object, "spec", "tls", "ecdhCurves"); strings.Join(c, ",") != "X25519MLKEM768,X25519,P-256" {
+		t.Fatalf("curves: %v", c)
+	}
+}
+
+func TestApplyMergePatchNoCreateForOtherKinds(t *testing.T) {
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	plan := planner.ExecutionPlan{Actions: []planner.Action{{
+		Op:       planner.OpMergePatch,
+		Object:   planner.ObjectRef{APIVersion: "cert-manager.io/v1", Kind: "Certificate", Name: "api", Namespace: "prod"},
+		Manifest: `{"spec":{"duration":"2160h0m0s"}}`,
+		Create:   `{"apiVersion":"cert-manager.io/v1","kind":"Certificate","metadata":{"name":"api","namespace":"prod"}}`,
+	}}}
+	if _, err := ApplyMergePatch(context.Background(), dyn, plan); err == nil {
+		t.Fatal("a missing Certificate must not be created")
+	}
+}

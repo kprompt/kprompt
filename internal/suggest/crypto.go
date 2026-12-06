@@ -31,80 +31,107 @@ const (
 // Plans only use OpMergePatch on fields the safety layer allowlists:
 //   - cert-manager Certificate: shorter duration / renewBefore, rotationPolicy Always
 //     (one plan for all Certificates);
-//   - Istio PeerAuthentication: PERMISSIVE → STRICT, one plan per namespace object.
+//   - Istio PeerAuthentication: PERMISSIVE → STRICT, one plan per namespace object;
+//   - Envoy Gateway ClientTrafficPolicy: TLS 1.3 minimum and hybrid key exchange
+//     first, up to two plans per Gateway (see gatewayTLSPlan).
 //
 // Live objects are read first, so a plan never repeats a change that is already
 // in place, and Certificates that ingress-shim or Gateway shim regenerate get
 // guidance instead of a patch that would be overwritten.
 func FromCrypto(ctx context.Context, dyn dynamic.Interface, inv incident.Investigation) ([]Suggestion, error) {
-	var (
-		certActions []planner.Action
-		meshPlans   []Suggestion
-		guidance    []Suggestion
-	)
-	seenGuide := map[string]bool{}
-	guide := func(code, title, prompt, summary string) {
-		addDriftGuidance(&guidance, seenGuide, code, title, prompt, summary)
-	}
-	certFindings := map[string][]string{}
-	var certOrder []*incident.ResourceRef
-
+	b := &cryptoSuggester{ctx: ctx, dyn: dyn, seen: map[string]bool{}, certFindings: map[string][]string{}}
 	for _, f := range inv.Findings {
-		ref := findingResource(f)
-		switch f.Code {
-		case "Crypto.CertManagerLongDuration", "Crypto.CertManagerKeyReuse":
-			if ref == nil {
-				continue
-			}
-			key := ref.Namespace + "/" + ref.Name
-			if _, ok := certFindings[key]; !ok {
-				certOrder = append(certOrder, ref)
-			}
-			certFindings[key] = append(certFindings[key], f.Code)
-		case "Crypto.MeshMTLSPermissive":
-			if ref == nil {
-				continue
-			}
-			s, g := strictMeshPlan(ctx, dyn, ref)
-			if s != nil {
-				meshPlans = append(meshPlans, *s)
-			}
-			if g != nil {
-				guide(g.Code, g.Title, g.Prompt, g.Summary)
-			}
-		case "Crypto.MeshMTLSPermissiveDefault":
-			guide(f.Code, "Make mTLS STRICT one namespace at a time",
-				"",
-				"Mesh-wide STRICT is not auto-patched: apply STRICT per namespace once every client there has a sidecar, then add a STRICT PeerAuthentication in istio-system")
-		case "Crypto.MeshMTLSDisabled":
-			guide(f.Code, "Re-enable mTLS",
-				"",
-				"DISABLE is usually deliberate (a port or workload outside the mesh); review it by hand, kprompt does not patch it")
-		case "Crypto.IngressNginxRetired":
-			guide(f.Code, "Plan the move off ingress-nginx",
-				"migrate ingress to gateway api",
-				"ingress-nginx is retired and gets no security fixes; kprompt does not tune it. The recipe lists Ingress objects and Gateway API readiness (read-only)")
-		case "Crypto.IngressNginxLegacyTLS", "Crypto.EndpointLegacyTLS", "Crypto.EndpointTLS12",
-			"Crypto.EndpointClassicalKeyExchange", "Crypto.APIServerClassicalKeyExchange", "Crypto.APIServerTLS12":
-			guide("Crypto.EdgeTLSPolicy", "Raise TLS version and prefer hybrid key exchange",
-				"",
-				"No automatic plan yet: Gateway TLS policy plans (TLS 1.3 minimum, X25519MLKEM768 first) are not shipped. Change the proxy or Gateway TLS settings in Git")
-		}
+		b.add(f)
 	}
+	return b.result(), nil
+}
 
-	for _, ref := range certOrder {
-		act, g := certificatePatch(ctx, dyn, ref, certFindings[ref.Namespace+"/"+ref.Name])
+// cryptoGuidance is the fixed follow-up for findings kprompt never patches.
+var cryptoGuidance = map[string][3]string{
+	"Crypto.MeshMTLSPermissiveDefault": {"Make mTLS STRICT one namespace at a time", "",
+		"Mesh-wide STRICT is not auto-patched: apply STRICT per namespace once every client there has a sidecar, then add a STRICT PeerAuthentication in istio-system"},
+	"Crypto.MeshMTLSDisabled": {"Re-enable mTLS", "",
+		"DISABLE is usually deliberate (a port or workload outside the mesh); review it by hand, kprompt does not patch it"},
+	"Crypto.IngressNginxRetired": {"Plan the move off ingress-nginx", "migrate ingress to gateway api",
+		"ingress-nginx is retired and gets no security fixes; kprompt does not tune it. The recipe lists Ingress objects and Gateway API readiness (read-only)"},
+	"Crypto.GatewayKeyExchangeUnsupported": {"Upgrade Envoy Gateway before preferring hybrid key exchange", "",
+		"This Envoy cannot negotiate X25519MLKEM768, so kprompt refuses the plan. Envoy Gateway v1.9 (Envoy 1.39) supports it; v1.10 (Envoy 1.40) offers it by default"},
+	"Crypto.GatewayKeyExchangeUnknown": {"Check the Envoy version first", "",
+		"kprompt could not see the proxy pods, so it cannot confirm ML-KEM support and offers no key-exchange plan. Re-run cluster-wide, or check the envoy image tag (1.40+ offers X25519MLKEM768 by default)"},
+}
+
+// edgeTLSCodes share one guidance line: TLS findings kprompt cannot patch.
+var edgeTLSCodes = map[string]bool{
+	"Crypto.IngressNginxLegacyTLS": true, "Crypto.EndpointLegacyTLS": true, "Crypto.EndpointTLS12": true,
+	"Crypto.EndpointClassicalKeyExchange": true, "Crypto.APIServerClassicalKeyExchange": true, "Crypto.APIServerTLS12": true,
+}
+
+type cryptoSuggester struct {
+	ctx          context.Context
+	dyn          dynamic.Interface
+	seen         map[string]bool
+	certFindings map[string][]string
+	certOrder    []*incident.ResourceRef
+	plans        []Suggestion // mesh, then Gateway plans, in finding order
+	guidance     []Suggestion
+}
+
+func (b *cryptoSuggester) guide(code, title, prompt, summary string) {
+	addDriftGuidance(&b.guidance, b.seen, code, title, prompt, summary)
+}
+
+func (b *cryptoSuggester) keep(plan, guidance *Suggestion) {
+	if plan != nil {
+		b.plans = append(b.plans, *plan)
+	}
+	if guidance != nil {
+		b.guide(guidance.Code, guidance.Title, guidance.Prompt, guidance.Summary)
+	}
+}
+
+func (b *cryptoSuggester) add(f incident.Finding) {
+	if g, ok := cryptoGuidance[f.Code]; ok {
+		b.guide(f.Code, g[0], g[1], g[2])
+		return
+	}
+	if edgeTLSCodes[f.Code] {
+		b.guide("Crypto.EdgeTLSPolicy", "Raise TLS version and prefer hybrid key exchange", "",
+			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway. Change the proxy or ingress TLS settings in Git")
+		return
+	}
+	ref := findingResource(f)
+	if ref == nil {
+		return
+	}
+	switch f.Code {
+	case "Crypto.CertManagerLongDuration", "Crypto.CertManagerKeyReuse":
+		key := ref.Namespace + "/" + ref.Name
+		if _, ok := b.certFindings[key]; !ok {
+			b.certOrder = append(b.certOrder, ref)
+		}
+		b.certFindings[key] = append(b.certFindings[key], f.Code)
+	case "Crypto.MeshMTLSPermissive":
+		b.keep(strictMeshPlan(b.ctx, b.dyn, ref))
+	case "Crypto.GatewayTLS12", "Crypto.GatewayLegacyTLS", "Crypto.GatewayClassicalKeyExchange":
+		b.keep(gatewayTLSPlan(b.ctx, b.dyn, ref, f.Code))
+	}
+}
+
+// result puts the cert-manager plan first, then the other plans, then guidance.
+// Plan suggestions carry no Prompt: the hint would read `kprompt "..." --approve`,
+// and --approve on a crypto audit approves every offered plan, STRICT included.
+// Each plan is offered for approval right after the list instead.
+func (b *cryptoSuggester) result() []Suggestion {
+	var certActions []planner.Action
+	for _, ref := range b.certOrder {
+		act, g := certificatePatch(b.ctx, b.dyn, ref, b.certFindings[ref.Namespace+"/"+ref.Name])
 		if act != nil {
 			certActions = append(certActions, *act)
 		}
 		if g != nil {
-			guide(g.Code, g.Title, g.Prompt, g.Summary)
+			b.guide(g.Code, g.Title, g.Prompt, g.Summary)
 		}
 	}
-
-	// Plan suggestions carry no Prompt: the hint would read `kprompt "..." --approve`,
-	// and --approve on a crypto audit approves every offered plan, STRICT included.
-	// Each plan is offered for approval right after the list instead.
 	var out []Suggestion
 	if len(certActions) > 0 {
 		plan := cryptoPlan(certActions, fmt.Sprintf("Shorten lifetimes / rotate keys on %d cert-manager Certificate(s)", len(certActions)))
@@ -115,9 +142,8 @@ func FromCrypto(ctx context.Context, dyn dynamic.Interface, inv incident.Investi
 			Summary: plan.Summary + ". If a Certificate is managed in Git or Helm, change it there too or it will be reverted",
 		})
 	}
-	out = append(out, meshPlans...)
-	out = append(out, guidance...)
-	return out, nil
+	out = append(out, b.plans...)
+	return append(out, b.guidance...)
 }
 
 func cryptoPlan(actions []planner.Action, summary string) planner.ExecutionPlan {

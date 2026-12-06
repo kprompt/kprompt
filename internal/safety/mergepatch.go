@@ -26,9 +26,10 @@ func evaluateMergePatchPlan(plan planner.ExecutionPlan) (res Result, handled boo
 		if err := checkMergePatch(a); err != nil {
 			return Result{Risk: RiskDenied, Denied: true, Message: "🛡️ Refusing merge patch: " + err.Error()}, true
 		}
-		if a.Object.Kind == "PeerAuthentication" {
-			risk = RiskHigh
-			msg = "STRICT mTLS refuses plaintext: clients without a sidecar lose access"
+		if r, m := mergePatchRisk(a); r == RiskHigh {
+			risk, msg = r, m
+		} else if risk != RiskHigh && m != "" {
+			msg = m
 		}
 	}
 	if !handled {
@@ -52,9 +53,25 @@ func checkMergePatch(a planner.Action) error {
 	leaves := map[string]any{}
 	flattenPatch("", patch, leaves)
 	allowed := planner.MergePatchFields(ref)
+	if err := checkLeaves(ref.Kind, leaves, allowed); err != nil {
+		return err
+	}
+	if err := checkRenewWindow(leaves); err != nil {
+		return err
+	}
+	return checkCreate(a)
+}
+
+func checkLeaves(kind string, leaves map[string]any, allowed []string) error {
 	for path, v := range leaves {
 		if !slices.Contains(allowed, path) {
-			return fmt.Errorf("%s may not set %s (allowed: %s)", ref.Kind, path, strings.Join(allowed, ", "))
+			return fmt.Errorf("%s may not set %s (allowed: %s)", kind, path, strings.Join(allowed, ", "))
+		}
+		if path == "spec.tls.ecdhCurves" {
+			if err := checkCurves(v); err != nil {
+				return err
+			}
+			continue
 		}
 		s, ok := v.(string)
 		if !ok || s == "" {
@@ -64,7 +81,94 @@ func checkMergePatch(a planner.Action) error {
 			return err
 		}
 	}
-	return checkRenewWindow(leaves)
+	return nil
+}
+
+// Key-exchange groups a curve list may name. The hybrid group must come first and
+// at least one classical group must remain as a fallback.
+var allowedCurves = []string{"X25519MLKEM768", "X25519", "P-256", "P-384", "P-521"}
+
+func checkCurves(v any) error {
+	list, ok := v.([]any)
+	if !ok || len(list) < 2 {
+		return fmt.Errorf("spec.tls.ecdhCurves must list X25519MLKEM768 first and keep a classical fallback")
+	}
+	classical := false
+	for i, c := range list {
+		name, _ := c.(string)
+		if !slices.Contains(allowedCurves, name) {
+			return fmt.Errorf("spec.tls.ecdhCurves: unknown group %q", c)
+		}
+		if i == 0 && name != "X25519MLKEM768" {
+			return fmt.Errorf("spec.tls.ecdhCurves must start with X25519MLKEM768, not %q", name)
+		}
+		if i > 0 && name != "X25519MLKEM768" {
+			classical = true
+		}
+	}
+	if !classical {
+		return fmt.Errorf("spec.tls.ecdhCurves must keep a classical fallback (X25519 or P-256)")
+	}
+	return nil
+}
+
+// checkCreate validates the object an OpMergePatch creates when its target is
+// missing: same identity, one Gateway target, and only allowlisted TLS fields.
+func checkCreate(a planner.Action) error {
+	if strings.TrimSpace(a.Create) == "" {
+		return nil
+	}
+	ref := a.Object
+	if !planner.MergePatchCreatable(ref) {
+		return fmt.Errorf("%s may not be created", ref.Kind)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(a.Create), &obj); err != nil {
+		return fmt.Errorf("create manifest for %s/%s is not a JSON object", ref.Kind, ref.Name)
+	}
+	meta, _ := obj["metadata"].(map[string]any)
+	if obj["apiVersion"] != ref.APIVersion || obj["kind"] != ref.Kind || meta["name"] != ref.Name || meta["namespace"] != ref.Namespace || len(meta) != 2 {
+		return fmt.Errorf("create manifest must be exactly %s %s/%s (name and namespace only)", ref.Kind, ref.Namespace, ref.Name)
+	}
+	spec, _ := obj["spec"].(map[string]any)
+	if len(obj) != 4 || spec == nil {
+		return fmt.Errorf("create manifest may only hold apiVersion, kind, metadata and spec")
+	}
+	if err := checkSingleGatewayTarget(spec["targetRefs"]); err != nil {
+		return err
+	}
+	tls, _ := spec["tls"].(map[string]any)
+	if len(spec) != 2 || len(tls) == 0 {
+		return fmt.Errorf("create manifest spec may only hold targetRefs and tls")
+	}
+	leaves := map[string]any{}
+	flattenPatch("spec.tls", tls, leaves)
+	return checkLeaves(ref.Kind, leaves, planner.MergePatchFields(ref))
+}
+
+func checkSingleGatewayTarget(v any) error {
+	refs, _ := v.([]any)
+	if len(refs) != 1 {
+		return fmt.Errorf("create manifest must target exactly one Gateway")
+	}
+	r, _ := refs[0].(map[string]any)
+	name, _ := r["name"].(string)
+	if r["group"] != "gateway.networking.k8s.io" || r["kind"] != "Gateway" || name == "" || isUnscoped(name) || len(r) != 3 {
+		return fmt.Errorf("create manifest must target one named Gateway (group, kind, name; no sectionName)")
+	}
+	return nil
+}
+
+func mergePatchRisk(a planner.Action) (Risk, string) {
+	switch {
+	case a.Object.Kind == "PeerAuthentication":
+		return RiskHigh, "STRICT mTLS refuses plaintext: clients without a sidecar lose access"
+	case a.Object.Kind == "ClientTrafficPolicy" && strings.Contains(a.Manifest, "minVersion"):
+		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
+	case a.Object.Kind == "ClientTrafficPolicy":
+		return RiskMedium, "Hybrid key exchange first; clients without ML-KEM fall back to X25519 / P-256"
+	}
+	return RiskMedium, ""
 }
 
 func flattenPatch(prefix string, m map[string]any, out map[string]any) {
@@ -91,6 +195,10 @@ func checkPatchValue(path, v string) error {
 	case "spec.mtls.mode":
 		if v != "STRICT" {
 			return fmt.Errorf("spec.mtls.mode may only become STRICT, not %q", v)
+		}
+	case "spec.tls.minVersion":
+		if v != "1.3" {
+			return fmt.Errorf("spec.tls.minVersion may only become 1.3, not %q", v)
 		}
 	case "spec.privateKey.rotationPolicy":
 		if v != "Always" {

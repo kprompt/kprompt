@@ -64,6 +64,9 @@ type Action struct {
 	Backend string
 	// Command is the argv shown and executed for CLI backends (includes binary).
 	Command []string
+	// Create is the JSON object an OpMergePatch creates when its target does
+	// not exist yet (only for kinds MergePatchCreatable allows).
+	Create string
 }
 
 // ExecutionPlan is the reviewable output of planning.

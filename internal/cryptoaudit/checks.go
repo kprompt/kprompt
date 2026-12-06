@@ -239,8 +239,10 @@ func (s *scan) gateways(ctx context.Context) error {
 	if s.optionalListErr(err, "gateway-api") {
 		return nil
 	}
+	classes := map[string]string{}
 	for i := range list.Items {
 		g := &list.Items[i]
+		s.envoyGatewayTLS(ctx, g, classes)
 		listeners, _, _ := unstructured.NestedSlice(g.Object, "spec", "listeners")
 		hasTLS, hasPlain := false, false
 		for _, l := range listeners {
