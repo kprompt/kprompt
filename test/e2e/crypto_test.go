@@ -44,8 +44,13 @@ var (
 	e2eCertGVR  = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
 	e2eGwGVR    = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways"}
 	e2ePeerGVR  = schema.GroupVersionResource{Group: "security.istio.io", Version: "v1", Resource: "peerauthentications"}
-	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR}
-	cryptoKinds = map[schema.GroupVersionResource]string{e2eCertGVR: "Certificate", e2eGwGVR: "Gateway", e2ePeerGVR: "PeerAuthentication"}
+	e2eClassGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gatewayclasses"}
+	e2eCTPGVR   = schema.GroupVersionResource{Group: "gateway.envoyproxy.io", Version: "v1alpha1", Resource: "clienttrafficpolicies"}
+	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR}
+	cryptoKinds = map[schema.GroupVersionResource]string{
+		e2eCertGVR: "Certificate", e2eGwGVR: "Gateway", e2ePeerGVR: "PeerAuthentication",
+		e2eClassGVR: "GatewayClass", e2eCTPGVR: "ClientTrafficPolicy",
+	}
 )
 
 func TestCryptoAuditOnKind(t *testing.T) {
@@ -87,6 +92,8 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 		"Crypto.TLSSecretExpiringSoon",
 		"Crypto.GatewayWithoutTLS",
 		"Crypto.MeshMTLSPermissive",
+		"Crypto.GatewayTLS12",
+		"Crypto.GatewayKeyExchangeUnknown",
 	} {
 		if !strings.Contains(js.String(), code) {
 			t.Errorf("missing %s in Investigation JSON:\n%s", code, js.String())
@@ -101,13 +108,14 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 
 }
 
-// cryptoApproveOnePlan: a terminal run approves the first plan (cert-manager) and
-// declines the next (STRICT); only the approved one changes the cluster.
+// cryptoApproveOnePlan: a terminal run approves the cert-manager plan, declines
+// STRICT, and approves the Envoy Gateway TLS 1.3 minimum (which creates a
+// ClientTrafficPolicy); only approved plans change the cluster.
 func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 	t.Helper()
 	dyn := deps.Dynamic
 	var out bytes.Buffer
-	answers := []bool{true, false}
+	answers := []bool{true, false, true}
 	asked := 0
 	d := withProvider(deps, llm.AuditStub(cryptoNS, false))
 	d.Confirm = func(io.Writer) (bool, error) {
@@ -133,8 +141,8 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	if strings.Contains(out.String(), "--approve\"") || strings.Contains(out.String(), `" --approve`) {
 		t.Fatalf("plan suggestions must not hint at --approve:\n%s", out.String())
 	}
-	if asked != 2 {
-		t.Fatalf("want 2 approval prompts (cert-manager, STRICT), got %d\n%s", asked, out.String())
+	if asked != 3 {
+		t.Fatalf("want 3 approval prompts (cert-manager, STRICT, Gateway TLS 1.3), got %d\n%s", asked, out.String())
 	}
 	if !strings.Contains(out.String(), "✓ verified Certificate "+cryptoNS+"/api") {
 		t.Fatalf("missing read-back verify:\n%s", out.String())
@@ -148,6 +156,9 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	}
 	if got := nestedString(t, ctx, dyn, e2eCertGVR, "api", "spec", "secretName"); got != "api-tls" {
 		t.Errorf("merge patch dropped an unrelated field: secretName is %q", got)
+	}
+	if got := nestedString(t, ctx, dyn, e2eCTPGVR, "kprompt-tls-edge", "spec", "tls", "minVersion"); got != "1.3" {
+		t.Errorf("approved Gateway plan: ClientTrafficPolicy minVersion is %q, want 1.3", got)
 	}
 	if got := nestedString(t, ctx, dyn, e2ePeerGVR, "default", "spec", "mtls", "mode"); got != "PERMISSIVE" {
 		t.Errorf("declined plan changed PeerAuthentication: mode is %s", got)
@@ -169,7 +180,7 @@ func nestedString(t *testing.T, ctx context.Context, dyn dynamic.Interface, gvr 
 func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.Interface, dyn dynamic.Interface) {
 	t.Helper()
 	for _, gvr := range cryptoCRDs {
-		ensureSchemalessCRD(t, ctx, dyn, gvr, cryptoKinds[gvr])
+		ensureSchemalessCRD(t, ctx, dyn, gvr, cryptoKinds[gvr], gvr != e2eClassGVR)
 	}
 	t.Cleanup(func() {
 		bg := context.Background()
@@ -216,18 +227,42 @@ func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.I
 		},
 	}
 	for gvr, o := range objs {
-		u := &unstructured.Unstructured{Object: o}
-		if _, err := dyn.Resource(gvr).Namespace(cryptoNS).Create(ctx, u, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
-			t.Fatalf("create %s: %v", gvr.Resource, err)
-		}
+		createFixture(t, ctx, dyn.Resource(gvr).Namespace(cryptoNS), o)
+	}
+	// An Envoy Gateway-run Gateway with an HTTPS listener and no ClientTrafficPolicy.
+	// No proxy pods exist, so the Envoy version is unknown (no key-exchange plan).
+	createFixture(t, ctx, dyn.Resource(e2eClassGVR), map[string]any{
+		"apiVersion": "gateway.networking.k8s.io/v1", "kind": "GatewayClass",
+		"metadata": map[string]any{"name": "kprompt-e2e-eg"},
+		"spec":     map[string]any{"controllerName": "gateway.envoyproxy.io/gatewayclass-controller"},
+	})
+	createFixture(t, ctx, dyn.Resource(e2eGwGVR).Namespace(cryptoNS), map[string]any{
+		"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
+		"metadata": map[string]any{"name": "edge", "namespace": cryptoNS},
+		"spec": map[string]any{
+			"gatewayClassName": "kprompt-e2e-eg",
+			"listeners":        []any{map[string]any{"name": "https", "port": int64(443), "protocol": "HTTPS"}},
+		},
+	})
+}
+
+func createFixture(t *testing.T, ctx context.Context, res dynamic.ResourceInterface, o map[string]any) {
+	t.Helper()
+	u := &unstructured.Unstructured{Object: o}
+	if _, err := res.Create(ctx, u, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("create %s: %v", u.GetKind(), err)
 	}
 }
 
-// ensureSchemalessCRD installs a namespaced CRD whose spec accepts any fields,
-// standing in for the real cert-manager / Gateway API / Istio CRDs.
-func ensureSchemalessCRD(t *testing.T, ctx context.Context, dyn dynamic.Interface, gvr schema.GroupVersionResource, kind string) {
+// ensureSchemalessCRD installs a CRD whose spec accepts any fields, standing in
+// for the real cert-manager / Gateway API / Istio / Envoy Gateway CRDs.
+func ensureSchemalessCRD(t *testing.T, ctx context.Context, dyn dynamic.Interface, gvr schema.GroupVersionResource, kind string, namespaced bool) {
 	t.Helper()
 	name := gvr.Resource + "." + gvr.Group
+	scope := "Cluster"
+	if namespaced {
+		scope = "Namespaced"
+	}
 	meta := map[string]any{"name": name}
 	if strings.HasSuffix(gvr.Group, ".k8s.io") {
 		// Protected groups need the approval annotation the real Gateway API CRDs carry.
@@ -242,7 +277,7 @@ func ensureSchemalessCRD(t *testing.T, ctx context.Context, dyn dynamic.Interfac
 			"names": map[string]any{
 				"plural": gvr.Resource, "singular": strings.ToLower(kind), "kind": kind, "listKind": kind + "List",
 			},
-			"scope": "Namespaced",
+			"scope": scope,
 			"versions": []any{map[string]any{
 				"name": gvr.Version, "served": true, "storage": true,
 				"schema": map[string]any{"openAPIV3Schema": map[string]any{

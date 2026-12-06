@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -35,7 +36,11 @@ func ApplyMergePatch(ctx context.Context, dyn dynamic.Interface, plan planner.Ex
 		if err := json.Unmarshal([]byte(a.Manifest), &want); err != nil {
 			return verified, fmt.Errorf("merge patch %s/%s: %w", a.Object.Kind, a.Object.Name, err)
 		}
-		got, err := dyn.Resource(gvr).Namespace(a.Object.Namespace).Patch(ctx, a.Object.Name, types.MergePatchType, []byte(a.Manifest), metav1.PatchOptions{FieldManager: FieldManager})
+		res := dyn.Resource(gvr).Namespace(a.Object.Namespace)
+		got, err := res.Patch(ctx, a.Object.Name, types.MergePatchType, []byte(a.Manifest), metav1.PatchOptions{FieldManager: FieldManager})
+		if apierrors.IsNotFound(err) && strings.TrimSpace(a.Create) != "" && planner.MergePatchCreatable(a.Object) {
+			got, err = createObject(ctx, res, a.Create)
+		}
 		if err != nil {
 			return verified, fmt.Errorf("patch %s %s/%s: %w", a.Object.Kind, a.Object.Namespace, a.Object.Name, err)
 		}
@@ -48,7 +53,15 @@ func ApplyMergePatch(ctx context.Context, dyn dynamic.Interface, plan planner.Ex
 	return verified, nil
 }
 
-// checkPatched compares every string leaf of want with obj.
+func createObject(ctx context.Context, res dynamic.ResourceInterface, manifest string) (*unstructured.Unstructured, error) {
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(manifest), &obj); err != nil {
+		return nil, fmt.Errorf("create manifest: %w", err)
+	}
+	return res.Create(ctx, &unstructured.Unstructured{Object: obj}, metav1.CreateOptions{FieldManager: FieldManager})
+}
+
+// checkPatched compares every leaf of want (strings and string lists) with obj.
 func checkPatched(obj *unstructured.Unstructured, want map[string]any) ([]string, error) {
 	leaves := map[string]string{}
 	collectLeaves(nil, want, leaves)
@@ -59,7 +72,7 @@ func checkPatched(obj *unstructured.Unstructured, want map[string]any) ([]string
 	sort.Strings(paths)
 	var out []string
 	for _, p := range paths {
-		got, _, _ := unstructured.NestedString(obj.Object, strings.Split(p, ".")...)
+		got := leafString(obj.Object, strings.Split(p, "."))
 		if got != leaves[p] {
 			return nil, fmt.Errorf("%s is %q after patch, want %q", p, got, leaves[p])
 		}
@@ -68,14 +81,29 @@ func checkPatched(obj *unstructured.Unstructured, want map[string]any) ([]string
 	return out, nil
 }
 
+func leafString(obj map[string]any, path []string) string {
+	if list, ok, _ := unstructured.NestedStringSlice(obj, path...); ok {
+		return strings.Join(list, ",")
+	}
+	s, _, _ := unstructured.NestedString(obj, path...)
+	return s
+}
+
 func collectLeaves(prefix []string, m map[string]any, out map[string]string) {
 	for k, v := range m {
 		path := append(append([]string{}, prefix...), k)
+		key := strings.Join(path, ".")
 		switch t := v.(type) {
 		case map[string]any:
 			collectLeaves(path, t, out)
 		case string:
-			out[strings.Join(path, ".")] = t
+			out[key] = t
+		case []any:
+			parts := make([]string, 0, len(t))
+			for _, e := range t {
+				parts = append(parts, fmt.Sprint(e))
+			}
+			out[key] = strings.Join(parts, ",")
 		}
 	}
 }

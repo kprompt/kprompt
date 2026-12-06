@@ -7,8 +7,9 @@ import (
 // mergePatchTarget is a custom resource kind that OpMergePatch may change, with
 // the only field paths a patch may set (CR-006).
 type mergePatchTarget struct {
-	resource string
-	fields   []string
+	resource  string
+	fields    []string
+	creatable bool
 }
 
 var mergePatchTargets = map[schema.GroupKind]mergePatchTarget{
@@ -20,6 +21,21 @@ var mergePatchTargets = map[schema.GroupKind]mergePatchTarget{
 		resource: "peerauthentications",
 		fields:   []string{"spec.mtls.mode"},
 	},
+	{Group: "gateway.envoyproxy.io", Kind: "ClientTrafficPolicy"}: {
+		resource:  "clienttrafficpolicies",
+		fields:    []string{"spec.tls.minVersion", "spec.tls.ecdhCurves"},
+		creatable: true,
+	},
+}
+
+// MergePatchCreatable reports whether an OpMergePatch on obj may carry a
+// Create manifest (the object is created when it does not exist yet).
+func MergePatchCreatable(obj ObjectRef) bool {
+	gv, err := schema.ParseGroupVersion(obj.APIVersion)
+	if err != nil {
+		return false
+	}
+	return mergePatchTargets[schema.GroupKind{Group: gv.Group, Kind: obj.Kind}].creatable
 }
 
 // MergePatchGVR resolves the resource for an OpMergePatch object. ok is false
