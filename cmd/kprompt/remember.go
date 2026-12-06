@@ -59,6 +59,7 @@ Privacy: local-only; never synced to a Team API (self-hosted or otherwise) in MV
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List local memory facts",
+		Example: `  kprompt remember list`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return listRemember(cmd, ns, jsonOut)
 		},
@@ -71,6 +72,8 @@ func newForgetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "forget <key>",
 		Short: "Remove a local remember fact",
+		Example: `  kprompt forget "payment ns"
+  kprompt forget oncall -n payments`,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if ns == "" {
