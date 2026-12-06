@@ -72,8 +72,14 @@ func checkLeaves(kind string, leaves map[string]any, allowed []string) error {
 		if !slices.Contains(allowed, path) {
 			return fmt.Errorf("%s may not set %s (allowed: %s)", kind, path, strings.Join(allowed, ", "))
 		}
-		if path == "spec.tls.ecdhCurves" {
+		switch path {
+		case "spec.tls.ecdhCurves":
 			if err := checkCurves(v); err != nil {
+				return err
+			}
+			continue
+		case "spec.curvePreferences":
+			if err := checkTraefikCurves(v); err != nil {
 				return err
 			}
 			continue
@@ -174,6 +180,10 @@ func mergePatchRisk(a planner.Action) (Risk, string) {
 		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
 	case a.Object.Kind == "ClientTrafficPolicy":
 		return RiskMedium, hybridFallbackMsg
+	case a.Object.Kind == "TLSOption" && strings.Contains(a.Manifest, "minVersion"):
+		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
+	case a.Object.Kind == "TLSOption":
+		return RiskMedium, "Hybrid key exchange added; clients without ML-KEM keep the classical groups"
 	case a.Op == planner.OpJSONPatch && strings.Contains(a.Manifest, "minProtocolVersion"):
 		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
 	case a.Op == planner.OpJSONPatch:
@@ -207,6 +217,10 @@ func checkPatchValue(path, v string) error {
 		if v != "STRICT" {
 			return fmt.Errorf("spec.mtls.mode may only become STRICT, not %q", v)
 		}
+	case "spec.minVersion":
+		if v != "VersionTLS13" {
+			return fmt.Errorf("spec.minVersion may only become VersionTLS13, not %q", v)
+		}
 	case "spec.tls.minVersion":
 		if v != "1.3" {
 			return fmt.Errorf("spec.tls.minVersion may only become 1.3, not %q", v)
@@ -234,6 +248,38 @@ func checkRenewWindow(leaves map[string]any) error {
 	renew, _ := time.ParseDuration(r)
 	if renew >= dur {
 		return fmt.Errorf("spec.renewBefore (%s) must be shorter than spec.duration (%s)", r, d)
+	}
+	return nil
+}
+
+// Names Traefik's curvePreferences accepts (pkg/tls/certificate.go CurveIDs).
+// A plan may only add X25519MLKEM768 in front of a list that keeps a classical group.
+var traefikCurves = []string{
+	"X25519MLKEM768", "x25519mlkem768", "SecP256r1MLKEM768", "secp256r1mlkem768",
+	"SecP384r1MLKEM1024", "secp384r1mlkem1024", "MLKEM1024", "mlkem1024",
+	"X25519", "x25519", "CurveP256", "secp256r1", "CurveP384", "secp384r1", "CurveP521", "secp521r1",
+}
+
+var traefikClassicalCurves = traefikCurves[8:]
+
+func checkTraefikCurves(v any) error {
+	list, ok := v.([]any)
+	if !ok || len(list) < 2 {
+		return fmt.Errorf("curvePreferences must list X25519MLKEM768 first and keep a classical group")
+	}
+	classical := false
+	for i, c := range list {
+		name, _ := c.(string)
+		if !slices.Contains(traefikCurves, name) {
+			return fmt.Errorf("curvePreferences: unknown group %q", c)
+		}
+		if i == 0 && name != "X25519MLKEM768" {
+			return fmt.Errorf("curvePreferences must start with X25519MLKEM768, not %q", name)
+		}
+		classical = classical || slices.Contains(traefikClassicalCurves, name)
+	}
+	if !classical {
+		return fmt.Errorf("curvePreferences must keep a classical group (X25519 or CurveP256)")
 	}
 	return nil
 }

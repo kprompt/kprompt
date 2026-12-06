@@ -5,7 +5,7 @@ import (
 )
 
 // mergePatchTarget is a custom resource kind that OpMergePatch may change, with
-// the only field paths a patch may set (CR-006).
+// the only field paths a patch may set (CR-006, Traefik TLSOption CR-010).
 type mergePatchTarget struct {
 	resource  string
 	fields    []string
@@ -25,6 +25,10 @@ var mergePatchTargets = map[schema.GroupKind]mergePatchTarget{
 		resource:  "clienttrafficpolicies",
 		fields:    []string{"spec.tls.minVersion", "spec.tls.ecdhCurves"},
 		creatable: true,
+	},
+	{Group: "traefik.io", Kind: "TLSOption"}: {
+		resource: "tlsoptions",
+		fields:   []string{"spec.minVersion", "spec.curvePreferences"},
 	},
 }
 
