@@ -2,7 +2,11 @@
 
 All notable changes to kprompt are documented here. Versions follow [GitHub Releases](https://github.com/kprompt/kprompt/releases).
 
-## Unreleased
+## [v1.3.0](https://github.com/kprompt/kprompt/releases/tag/v1.3.0) — 2026-12-06
+
+Istio Gateway TLS in the crypto audit. `kprompt "crypto audit"` now checks Istio `Gateway` servers and, in a terminal, offers approve-gated plans for a TLS 1.3 minimum and hybrid ML-KEM key exchange.
+
+**Upgrading from v1.2.0:** no config or flag changes. The safety layer gains one allowlisted operation (`json-patch`, Istio Gateway server TLS only); nothing that was allowed before is now denied.
 
 ### New
 
