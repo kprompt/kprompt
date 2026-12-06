@@ -28,6 +28,7 @@ func cryptoDynamic(t *testing.T) *dynamicfake.FakeDynamicClient {
 		{Group: "security.istio.io", Version: "v1", Resource: "peerauthentications"}:             "PeerAuthenticationList",
 		{Group: "security.istio.io", Version: "v1beta1", Resource: "peerauthentications"}:        "PeerAuthenticationList",
 		{Group: "aquasecurity.github.io", Version: "v1alpha1", Resource: "vulnerabilityreports"}: "VulnerabilityReportList",
+		{Group: "networking.istio.io", Version: "v1", Resource: "gateways"}:                      "GatewayList",
 	})
 	cert := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",

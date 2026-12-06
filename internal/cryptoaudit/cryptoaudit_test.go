@@ -82,13 +82,16 @@ func tlsSecret(name, ns string, crt []byte, annotations map[string]string) *core
 // otherwise guess "gatewaies" as the plural of Gateway.
 func newDynamic(objs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClient {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		certificateGVR:     "CertificateList",
-		gatewayGVR:         "GatewayList",
-		peerAuthGVR:        "PeerAuthenticationList",
-		peerAuthV1beta1GVR: "PeerAuthenticationList",
-		vulnReportGVR:      "VulnerabilityReportList",
-		gatewayClassGVR:    "GatewayClassList",
-		ClientTrafficGVR:   "ClientTrafficPolicyList",
+		certificateGVR:      "CertificateList",
+		gatewayGVR:          "GatewayList",
+		peerAuthGVR:         "PeerAuthenticationList",
+		peerAuthV1beta1GVR:  "PeerAuthenticationList",
+		vulnReportGVR:       "VulnerabilityReportList",
+		gatewayClassGVR:     "GatewayClassList",
+		ClientTrafficGVR:    "ClientTrafficPolicyList",
+		IstioGatewayGVR:     "GatewayList",
+		istioGatewayBetaGVR: "GatewayList",
+		configMapGVR:        "ConfigMapList",
 	})
 	byKind := map[string]schema.GroupVersionResource{
 		"GatewayClass":        gatewayClassGVR,
@@ -100,6 +103,12 @@ func newDynamic(objs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClie
 	}
 	for _, o := range objs {
 		gvr := byKind[o.GetKind()]
+		switch o.GetAPIVersion() {
+		case "networking.istio.io/v1":
+			gvr = IstioGatewayGVR
+		case "v1":
+			gvr = configMapGVR
+		}
 		if err := dyn.Tracker().Create(gvr, o, o.GetNamespace()); err != nil {
 			panic(err)
 		}

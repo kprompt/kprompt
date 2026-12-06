@@ -57,6 +57,11 @@ OpenSSL); certificate signature migration (ML-DSA) is reported as inventory only
 | `Crypto.GatewayClassicalKeyExchange` | Envoy Gateway proxy can negotiate `X25519MLKEM768` but does not offer it (Envoy 1.39, or `tls.ecdhCurves` set without it) |
 | `Crypto.GatewayKeyExchangeUnsupported` | Envoy older than 1.39: no hybrid ML-KEM |
 | `Crypto.GatewayKeyExchangeUnknown` | info: the Gateway's proxy pods are not visible, so the Envoy version is unknown |
+| `Crypto.IstioGatewayTLS12` | Istio Gateway (`networking.istio.io`) server that terminates TLS and accepts TLS 1.2 (no `tls.minProtocolVersion: TLSV1_3` on the server or in `meshConfig.tlsDefaults`) |
+| `Crypto.IstioGatewayLegacyTLS` | Istio Gateway server with `minProtocolVersion` `TLSV1_0` or `TLSV1_1` |
+| `Crypto.IstioGatewayClassicalKeyExchange` | Istio 1.32+ Gateway server whose curve list (server or mesh default) omits `X25519MLKEM768` (`Override`), or that sets none (`NotConfigured`: kprompt does not assume the proxy default offers it) |
+| `Crypto.IstioGatewayKeyExchangeMeshOnly` | Istio before 1.32: no per-server `ecdhCurves`; hybrid key exchange is only settable mesh-wide |
+| `Crypto.IstioGatewayKeyExchangeUnknown` | info: istiod or gateway proxy images are not visible, so the Istio version is unknown |
 | `Crypto.KeyInventory` | info: certificate key algorithms seen, with counts |
 | `Crypto.MeshMTLSDisabled` | Istio `PeerAuthentication` with `DISABLE` (whole policy or a port) |
 | `Crypto.MeshMTLSPermissive` | Istio `PeerAuthentication` with `PERMISSIVE` (plaintext still accepted) |
@@ -117,7 +122,8 @@ What it does and does not do:
 
 After the report, a terminal run lists follow-ups and offers each migration plan
 on its own: safety check, diff, your approval, then a JSON merge patch and a
-read-back of the patched fields (CR-006). Declining one plan moves on to the next.
+read-back of the patched fields (CR-006). Istio Gateway plans use a JSON patch
+instead (see below). Declining one plan moves on to the next.
 
 | Finding | Plan | Risk |
 |---------|------|------|
@@ -126,10 +132,12 @@ read-back of the patched fields (CR-006). Declining one plan moves on to the nex
 | `Crypto.MeshMTLSPermissive` | PeerAuthentication `spec.mtls.mode` `PERMISSIVE` → `STRICT`, one plan per object | high: callers without a sidecar are refused |
 | `Crypto.GatewayTLS12` / `Crypto.GatewayLegacyTLS` | Envoy Gateway ClientTrafficPolicy `spec.tls.minVersion` → `"1.3"` | high: clients that only speak TLS 1.2 are refused |
 | `Crypto.GatewayClassicalKeyExchange` | Envoy Gateway ClientTrafficPolicy `spec.tls.ecdhCurves` → `X25519MLKEM768` first, then the existing groups (or `X25519`, `P-256`) | medium: clients without ML-KEM fall back to the classical groups |
+| `Crypto.IstioGatewayTLS12` / `Crypto.IstioGatewayLegacyTLS` | Istio Gateway `spec.servers[i].tls.minProtocolVersion` → `TLSV1_3` on each server below it | high: clients that only speak TLS 1.2 are refused |
+| `Crypto.IstioGatewayClassicalKeyExchange` | Istio Gateway `spec.servers[i].tls.ecdhCurves` → `X25519MLKEM768` first, then the server's or mesh default groups (or `X25519`, `P-256`) | medium: clients without ML-KEM fall back to the classical groups |
 
 All cert-manager changes are one plan; each PeerAuthentication is its own plan;
-each Gateway gets up to two plans (TLS minimum, key exchange) so you can take one
-without the other.
+each Gateway (Envoy Gateway or Istio) gets up to two plans (TLS minimum, key
+exchange) so you can take one without the other.
 
 ### Envoy Gateway TLS plans
 
@@ -155,8 +163,36 @@ No plan when the Gateway also has listener-level (`sectionName`) or
 cannot tell which one wins, so it says so and stops. A policy shared with other
 Gateways is patched only after the diff names them.
 
-After applying, `kprompt "crypto audit" --probe` shows the negotiated version and
-group. It cannot show that TLS 1.2 is now refused, because kprompt itself offers
+### Istio Gateway TLS plans
+
+Istio `Gateway` resources (`networking.istio.io/v1`, or `v1beta1` on older
+installs) are checked server by server. Only servers that terminate TLS
+(`tls.mode` `SIMPLE`, `MUTUAL` or `OPTIONAL_MUTUAL`) count; `PASSTHROUGH` (the
+default), `AUTO_PASSTHROUGH` and `ISTIO_MUTUAL` are skipped. A server without its
+own setting uses `meshConfig.tlsDefaults` from the `istio` ConfigMap in
+`istio-system`; if that ConfigMap cannot be read, the Istio Gateway check is
+listed as degraded (`istio-mesh-config`) instead of guessing.
+
+Servers are list items, so the plan is an RFC 6902 JSON patch: for each changed
+server it first tests `port/number` and `tls/mode`, then adds
+`tls/minProtocolVersion` or `tls/ecdhCurves`. If the servers were reordered or
+edited since the scan, a test fails and the API server rejects the whole patch.
+
+The key-exchange plan needs Istio 1.32+: per-server `ecdhCurves` first appears in
+Istio's Gateway API and listener code in release 1.32. kprompt reads the
+`discovery` image of istiod pods (`app=istiod`) and the `istio-proxy` image of
+the pods the Gateway's `selector` matches, and uses the lower version. On older
+Istio the finding says to set `meshConfig.tlsDefaults.ecdhCurves` in your install
+values (mesh-wide, all non-`ISTIO_MUTUAL` TLS); kprompt does not patch mesh config.
+Gateway API Gateways run by Istio (`gatewayClassName: istio`) get no Istio TLS
+plan.
+
+To check the result, use a client that supports ML-KEM, for example
+`openssl s_client -groups X25519MLKEM768 -connect <host>:443` with OpenSSL 3.5+;
+`--probe` does not cover Istio Gateway servers.
+
+After applying an Envoy Gateway plan, `kprompt "crypto audit" --probe` shows the
+negotiated version and group. It cannot show that TLS 1.2 is now refused, because kprompt itself offers
 TLS 1.2 and 1.3.
 Changing a Certificate's lifetime may make cert-manager renew it right away.
 
@@ -169,8 +205,9 @@ What kprompt will not patch:
   STRICT one namespace at a time, by hand for the mesh default.
 - ingress-nginx: it is retired; the follow-up points to the read-only
   `migrate ingress to gateway api` recipe.
-- Edge TLS policy outside Envoy Gateway (ingress-nginx, other Gateway
-  implementations, LoadBalancer Services): guidance only.
+- Istio mesh config (`meshConfig.tlsDefaults`, `COMPLIANCE_POLICY`): guidance only.
+- Edge TLS policy outside Envoy Gateway and Istio Gateway resources (ingress-nginx,
+  other Gateway implementations, LoadBalancer Services): guidance only.
 
 The safety layer allows a merge patch only on these kinds and fields
 (`spec.duration`, `spec.renewBefore`, `spec.privateKey.rotationPolicy`,
@@ -180,18 +217,23 @@ safer value (`Always`, `STRICT`, `"1.3"`, durations of at least 1h with
 `X25519MLKEM768`, keep a classical fallback and name only known groups), on one
 named object in a namespace, and never removes a field. Only a ClientTrafficPolicy
 may be created, and only with its name, namespace, one Gateway target and those
-TLS fields. Anything else is denied.
+TLS fields. For Istio Gateways the safety layer allows a JSON patch only with
+`test` operations on a server's `port/number` and `tls/mode`, and `add`/`replace`
+of `tls/minProtocolVersion` (only `TLSV1_3`) or `tls/ecdhCurves` (same curve rules)
+on a server pinned by both tests earlier in the patch. No `remove`, `move`, `copy`
+or other paths. Anything else is denied.
 
-If a Certificate, PeerAuthentication or ClientTrafficPolicy is managed in Git or
+If a Certificate, PeerAuthentication, ClientTrafficPolicy or Istio Gateway is managed in Git or
 Helm, change it there too, or your GitOps tool will revert the patch.
 
 `-o json` and the MCP tool stay read-only: no plan is offered or applied.
 
 The kind e2e test `TestCryptoAuditOnKind` (CR-007) runs the inventory and the
 plans against a real API server (including a ClientTrafficPolicy created for an
-Envoy Gateway Gateway), using minimal cert-manager, Gateway API, Envoy Gateway and
-Istio CRDs without their controllers: it approves the cert-manager plan,
-declines STRICT, and checks both outcomes. It does not cover what cert-manager or
+Envoy Gateway Gateway and a pinned JSON patch on the second server of an Istio
+Gateway), using minimal cert-manager, Gateway API, Envoy Gateway and Istio CRDs
+without their controllers: it approves the cert-manager and both Gateway TLS 1.3
+plans, declines STRICT, and checks every outcome. It does not cover what cert-manager or
 istiod do after the patch.
 `--approve` approves every offered plan, as with `audit`.
 
