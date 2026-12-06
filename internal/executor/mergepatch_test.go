@@ -97,3 +97,28 @@ func TestApplyMergePatchNoCreateForOtherKinds(t *testing.T) {
 		t.Fatal("a missing Certificate must not be created")
 	}
 }
+
+func TestApplyMergePatchTraefikTLSOption(t *testing.T) {
+	opt := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "traefik.io/v1alpha1", "kind": "TLSOption",
+		"metadata": map[string]any{"name": "default", "namespace": "traefik"},
+		"spec":     map[string]any{"curvePreferences": []any{"CurveP256", "X25519"}, "sniStrict": true},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), opt)
+	plan := planner.ExecutionPlan{Actions: []planner.Action{{
+		Op:       planner.OpMergePatch,
+		Object:   planner.ObjectRef{APIVersion: "traefik.io/v1alpha1", Kind: "TLSOption", Name: "default", Namespace: "traefik"},
+		Manifest: `{"spec":{"curvePreferences":["X25519MLKEM768","CurveP256","X25519"]}}`,
+	}}}
+	verified, err := ApplyMergePatch(context.Background(), dyn, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(verified) != 1 || !strings.Contains(verified[0], "TLSOption traefik/default: spec.curvePreferences=X25519MLKEM768,CurveP256,X25519") {
+		t.Fatalf("verify lines: %v", verified)
+	}
+	got, _ := dyn.Resource(schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "tlsoptions"}).Namespace("traefik").Get(context.Background(), "default", metav1.GetOptions{})
+	if s, _, _ := unstructured.NestedBool(got.Object, "spec", "sniStrict"); !s {
+		t.Fatal("merge patch must keep sniStrict")
+	}
+}

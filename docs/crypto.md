@@ -62,6 +62,13 @@ OpenSSL); certificate signature migration (ML-DSA) is reported as inventory only
 | `Crypto.IstioGatewayClassicalKeyExchange` | Istio 1.32+ Gateway server whose curve list (server or mesh default) omits `X25519MLKEM768` (`Override`), or that sets none (`NotConfigured`: kprompt does not assume the proxy default offers it) |
 | `Crypto.IstioGatewayKeyExchangeMeshOnly` | Istio before 1.32: no per-server `ecdhCurves`; hybrid key exchange is only settable mesh-wide |
 | `Crypto.IstioGatewayKeyExchangeUnknown` | info: istiod or gateway proxy images are not visible, so the Istio version is unknown |
+| `Crypto.TraefikTLS12` | Traefik `TLSOption` (`traefik.io/v1alpha1`) without `minVersion: VersionTLS13` (Traefik's default minimum is TLS 1.2) |
+| `Crypto.TraefikLegacyTLS` | Traefik TLSOption with `minVersion` `VersionTLS10` or `VersionTLS11` |
+| `Crypto.TraefikMaxTLS12` | Traefik TLSOption with `maxVersion` below `VersionTLS13`: no client can use hybrid key exchange |
+| `Crypto.TraefikClassicalKeyExchange` | Traefik v3.5.0+ TLSOption whose `curvePreferences` names no post-quantum group |
+| `Crypto.TraefikKeyExchangeUpgrade` | Traefik too old for hybrid key exchange: before v3.4.2 (not offered by default), or before v3.5.0 with an explicit `curvePreferences` (the name is rejected) |
+| `Crypto.TraefikKeyExchangeUnknown` | info: no readable Traefik image tag (pods `app.kubernetes.io/name=traefik`), so the version is unknown |
+| `Crypto.TraefikDefaultTLS12` | Traefik runs but no TLSOption is named `default`: routers without a TLS option accept TLS 1.2 (cluster-wide only) |
 | `Crypto.KeyInventory` | info: certificate key algorithms seen, with counts |
 | `Crypto.MeshMTLSDisabled` | Istio `PeerAuthentication` with `DISABLE` (whole policy or a port) |
 | `Crypto.MeshMTLSPermissive` | Istio `PeerAuthentication` with `PERMISSIVE` (plaintext still accepted) |
@@ -122,8 +129,8 @@ What it does and does not do:
 
 After the report, a terminal run lists follow-ups and offers each migration plan
 on its own: safety check, diff, your approval, then a JSON merge patch and a
-read-back of the patched fields (CR-006). Istio Gateway plans use a JSON patch
-instead (see below). Declining one plan moves on to the next.
+read-back of the patched fields (CR-006, CR-010 for Traefik). Istio Gateway plans
+use a JSON patch instead (see below). Declining one plan moves on to the next.
 
 | Finding | Plan | Risk |
 |---------|------|------|
@@ -134,10 +141,12 @@ instead (see below). Declining one plan moves on to the next.
 | `Crypto.GatewayClassicalKeyExchange` | Envoy Gateway ClientTrafficPolicy `spec.tls.ecdhCurves` → `X25519MLKEM768` first, then the existing groups (or `X25519`, `P-256`) | medium: clients without ML-KEM fall back to the classical groups |
 | `Crypto.IstioGatewayTLS12` / `Crypto.IstioGatewayLegacyTLS` | Istio Gateway `spec.servers[i].tls.minProtocolVersion` → `TLSV1_3` on each server below it | high: clients that only speak TLS 1.2 are refused |
 | `Crypto.IstioGatewayClassicalKeyExchange` | Istio Gateway `spec.servers[i].tls.ecdhCurves` → `X25519MLKEM768` first, then the server's or mesh default groups (or `X25519`, `P-256`) | medium: clients without ML-KEM fall back to the classical groups |
+| `Crypto.TraefikTLS12` / `Crypto.TraefikLegacyTLS` | Traefik TLSOption `spec.minVersion` → `VersionTLS13` | high: clients that only speak TLS 1.2 are refused |
+| `Crypto.TraefikClassicalKeyExchange` | Traefik TLSOption `spec.curvePreferences` → `X25519MLKEM768` added, every existing group kept | medium: clients without ML-KEM keep the classical groups |
 
 All cert-manager changes are one plan; each PeerAuthentication is its own plan;
-each Gateway (Envoy Gateway or Istio) gets up to two plans (TLS minimum, key
-exchange) so you can take one without the other.
+each Gateway (Envoy Gateway or Istio) and each Traefik TLSOption gets up to two
+plans (TLS minimum, key exchange) so you can take one without the other.
 
 ### Envoy Gateway TLS plans
 
@@ -191,6 +200,35 @@ To check the result, use a client that supports ML-KEM, for example
 `openssl s_client -groups X25519MLKEM768 -connect <host>:443` with OpenSSL 3.5+;
 `--probe` does not cover Istio Gateway servers.
 
+### Traefik TLS plans
+
+Traefik terminates TLS with Go's `crypto/tls`. A `TLSOption` sets `minVersion`,
+`maxVersion` and `curvePreferences` for the routers that reference it; the one
+named `default` applies to every router that names no other, and the diff says so.
+Without `curvePreferences`, Go's defaults apply. kprompt reads the Traefik image
+tag of pods labelled `app.kubernetes.io/name=traefik` (cluster-wide, the oldest
+wins) and uses facts from Traefik's own releases:
+
+- Traefik v3.4.2+ offers `X25519MLKEM768` by default: it is the first release
+  whose `go.mod` says `go 1.24`, which turns on Go's hybrid default (v3.4.0 and
+  v3.4.1 say `go 1.23`). Nothing to patch there unless `curvePreferences` leaves
+  it out.
+- Traefik v3.5.0+ accepts the name `X25519MLKEM768` in `curvePreferences`. Older
+  versions reject an unknown name and with it the whole TLS option, so the
+  key-exchange plan is offered only on v3.5.0+. Older versions get upgrade
+  guidance.
+- Traefik v2, a tag without a patch number on v3.4 (`traefik:3.4`), or an
+  unreadable tag is reported as unknown, not guessed.
+
+The key-exchange plan adds `X25519MLKEM768` to an explicit classical list and keeps
+every group already there (Go ignores the order; the name is listed first for
+readers). `maxVersion` below TLS 1.3 gets guidance: kprompt does not remove fields.
+A cluster with Traefik but no `default` TLSOption gets guidance to create one;
+kprompt does not create TLSOptions. TLS options set in Traefik's file provider and
+the legacy `traefik.containo.us` group are not read. To check the result, use
+`openssl s_client -connect <host>:443 -servername <host> -groups X25519MLKEM768`
+with OpenSSL 3.5+, or `--probe` (Traefik's LoadBalancer Service on 443 is probed).
+
 After applying an Envoy Gateway plan, `kprompt "crypto audit" --probe` shows the
 negotiated version and group. It cannot show that TLS 1.2 is now refused, because kprompt itself offers
 TLS 1.2 and 1.3.
@@ -206,15 +244,19 @@ What kprompt will not patch:
 - ingress-nginx: it is retired; the follow-up points to the read-only
   `migrate ingress to gateway api` recipe.
 - Istio mesh config (`meshConfig.tlsDefaults`, `COMPLIANCE_POLICY`): guidance only.
-- Edge TLS policy outside Envoy Gateway and Istio Gateway resources (ingress-nginx,
-  other Gateway implementations, LoadBalancer Services): guidance only.
+- Traefik `maxVersion`, a missing `default` TLSOption, file-provider TLS options and
+  Traefik before v3.5.0: guidance only.
+- Edge TLS policy outside Envoy Gateway, Istio Gateway and Traefik TLSOption
+  resources (ingress-nginx, other Gateway implementations, LoadBalancer Services):
+  guidance only.
 
 The safety layer allows a merge patch only on these kinds and fields
 (`spec.duration`, `spec.renewBefore`, `spec.privateKey.rotationPolicy`,
-`spec.mtls.mode`, `spec.tls.minVersion`, `spec.tls.ecdhCurves`), only towards the
-safer value (`Always`, `STRICT`, `"1.3"`, durations of at least 1h with
+`spec.mtls.mode`, `spec.tls.minVersion`, `spec.tls.ecdhCurves`, and on a Traefik
+TLSOption `spec.minVersion` and `spec.curvePreferences`), only towards the
+safer value (`Always`, `STRICT`, `"1.3"`, `VersionTLS13`, durations of at least 1h with
 `renewBefore` shorter than `duration`, curve lists that start with
-`X25519MLKEM768`, keep a classical fallback and name only known groups), on one
+`X25519MLKEM768`, keep a classical fallback and name only groups the proxy knows), on one
 named object in a namespace, and never removes a field. Only a ClientTrafficPolicy
 may be created, and only with its name, namespace, one Gateway target and those
 TLS fields. For Istio Gateways the safety layer allows a JSON patch only with
@@ -223,17 +265,19 @@ of `tls/minProtocolVersion` (only `TLSV1_3`) or `tls/ecdhCurves` (same curve rul
 on a server pinned by both tests earlier in the patch. No `remove`, `move`, `copy`
 or other paths. Anything else is denied.
 
-If a Certificate, PeerAuthentication, ClientTrafficPolicy or Istio Gateway is managed in Git or
+If a Certificate, PeerAuthentication, ClientTrafficPolicy, Istio Gateway or Traefik TLSOption is managed in Git or
 Helm, change it there too, or your GitOps tool will revert the patch.
 
 `-o json` and the MCP tool stay read-only: no plan is offered or applied.
 
 The kind e2e test `TestCryptoAuditOnKind` (CR-007) runs the inventory and the
 plans against a real API server (including a ClientTrafficPolicy created for an
-Envoy Gateway Gateway and a pinned JSON patch on the second server of an Istio
-Gateway), using minimal cert-manager, Gateway API, Envoy Gateway and Istio CRDs
-without their controllers: it approves the cert-manager and both Gateway TLS 1.3
-plans, declines STRICT, and checks every outcome. It does not cover what cert-manager or
+Envoy Gateway Gateway, a pinned JSON patch on the second server of an Istio
+Gateway, and both plans on a Traefik `default` TLSOption, with the version read from
+a Traefik v3.5.0 pod that is never scheduled), using minimal cert-manager, Gateway
+API, Envoy Gateway, Istio and Traefik CRDs without their controllers: it approves
+the cert-manager, both Gateway TLS 1.3 and both Traefik plans, declines STRICT, and
+checks every outcome. It does not cover what cert-manager or
 istiod do after the patch.
 `--approve` approves every offered plan, as with `audit`.
 

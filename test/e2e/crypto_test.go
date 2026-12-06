@@ -47,10 +47,12 @@ var (
 	e2eClassGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gatewayclasses"}
 	e2eCTPGVR   = schema.GroupVersionResource{Group: "gateway.envoyproxy.io", Version: "v1alpha1", Resource: "clienttrafficpolicies"}
 	e2eIstioGW  = schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1", Resource: "gateways"}
-	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR, e2eIstioGW}
+	e2eTLSOpt   = schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "tlsoptions"}
+	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR, e2eIstioGW, e2eTLSOpt}
 	cryptoKinds = map[schema.GroupVersionResource]string{
 		e2eCertGVR: "Certificate", e2eGwGVR: "Gateway", e2ePeerGVR: "PeerAuthentication",
 		e2eClassGVR: "GatewayClass", e2eCTPGVR: "ClientTrafficPolicy", e2eIstioGW: "Gateway",
+		e2eTLSOpt: "TLSOption",
 	}
 )
 
@@ -97,6 +99,8 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 		"Crypto.GatewayKeyExchangeUnknown",
 		"Crypto.IstioGatewayTLS12",
 		"Crypto.IstioGatewayKeyExchangeUnknown",
+		"Crypto.TraefikTLS12",
+		"Crypto.TraefikClassicalKeyExchange",
 	} {
 		if !strings.Contains(js.String(), code) {
 			t.Errorf("missing %s in Investigation JSON:\n%s", code, js.String())
@@ -113,8 +117,8 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 
 // cryptoApproveOnePlan: a terminal run approves the cert-manager plan, declines
 // STRICT, and approves the Envoy Gateway TLS 1.3 minimum (which creates a
-// ClientTrafficPolicy) and the Istio Gateway TLS 1.3 minimum (a pinned JSON
-// patch); only approved plans change the cluster.
+// ClientTrafficPolicy), the Istio Gateway TLS 1.3 minimum (a pinned JSON
+// patch) and both Traefik TLSOption plans; only approved plans change the cluster.
 func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 	t.Helper()
 	dyn := deps.Dynamic
@@ -123,7 +127,7 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	d := withProvider(deps, llm.AuditStub(cryptoNS, false))
 	d.Confirm = func(io.Writer) (bool, error) {
 		asked++
-		if asked > 4 {
+		if asked > 6 {
 			t.Fatalf("unexpected extra approval prompt %d", asked)
 		}
 		plan := out.String()[seen:]
@@ -149,8 +153,8 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	if strings.Contains(out.String(), "--approve\"") || strings.Contains(out.String(), `" --approve`) {
 		t.Fatalf("plan suggestions must not hint at --approve:\n%s", out.String())
 	}
-	if asked != 4 || declined != 1 {
-		t.Fatalf("want 4 approval prompts (cert-manager, STRICT declined, Envoy Gateway and Istio Gateway TLS 1.3), got %d (%d declined)\n%s", asked, declined, out.String())
+	if asked != 6 || declined != 1 {
+		t.Fatalf("want 6 approval prompts (cert-manager, STRICT declined, Envoy Gateway and Istio Gateway TLS 1.3, Traefik TLS 1.3 and hybrid), got %d (%d declined)\n%s", asked, declined, out.String())
 	}
 	if !strings.Contains(out.String(), "✓ verified Certificate "+cryptoNS+"/api") {
 		t.Fatalf("missing read-back verify:\n%s", out.String())
@@ -175,6 +179,7 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	if c, _, _ := unstructured.NestedString(istioServer, "tls", "credentialName"); c != "edge-tls" {
 		t.Errorf("json patch dropped an unrelated field: credentialName is %q", c)
 	}
+	traefikOptionPatched(t, ctx, dyn)
 	if got := nestedString(t, ctx, dyn, e2ePeerGVR, "default", "spec", "mtls", "mode"); got != "PERMISSIVE" {
 		t.Errorf("declined plan changed PeerAuthentication: mode is %s", got)
 	}
@@ -204,6 +209,25 @@ func istioHTTPSServer(t *testing.T, ctx context.Context, dyn dynamic.Interface) 
 		t.Fatalf("Istio Gateway servers changed: %v", servers)
 	}
 	return servers[1].(map[string]any)
+}
+
+// traefikOptionPatched checks both approved Traefik plans landed on TLSOption
+// default and kept the fields they do not name.
+func traefikOptionPatched(t *testing.T, ctx context.Context, dyn dynamic.Interface) {
+	t.Helper()
+	opt, err := dyn.Resource(e2eTLSOpt).Namespace(cryptoNS).Get(ctx, "default", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _, _ := unstructured.NestedString(opt.Object, "spec", "minVersion"); v != "VersionTLS13" {
+		t.Errorf("approved Traefik plan: minVersion is %q, want VersionTLS13", v)
+	}
+	if c, _, _ := unstructured.NestedStringSlice(opt.Object, "spec", "curvePreferences"); strings.Join(c, ",") != "X25519MLKEM768,CurveP256,X25519" {
+		t.Errorf("approved Traefik plan: curvePreferences is %v", c)
+	}
+	if sni, _, _ := unstructured.NestedBool(opt.Object, "spec", "sniStrict"); !sni {
+		t.Error("merge patch dropped sniStrict")
+	}
 }
 
 func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.Interface, dyn dynamic.Interface) {
@@ -288,6 +312,29 @@ func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.I
 			},
 		},
 	})
+	traefikFixture(t, ctx, client, dyn)
+}
+
+// traefikFixture adds a Traefik TLSOption default with a classical curve list and
+// a Traefik v3.5.0 pod. The pod's nodeSelector matches no node: kprompt only
+// reads its image tag, so nothing is scheduled or pulled.
+func traefikFixture(t *testing.T, ctx context.Context, client kubernetes.Interface, dyn dynamic.Interface) {
+	t.Helper()
+	createFixture(t, ctx, dyn.Resource(e2eTLSOpt).Namespace(cryptoNS), map[string]any{
+		"apiVersion": "traefik.io/v1alpha1", "kind": "TLSOption",
+		"metadata": map[string]any{"name": "default", "namespace": cryptoNS},
+		"spec":     map[string]any{"curvePreferences": []any{"CurveP256", "X25519"}, "sniStrict": true},
+	})
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "traefik", Namespace: cryptoNS, Labels: map[string]string{"app.kubernetes.io/name": "traefik"}},
+		Spec: corev1.PodSpec{
+			NodeSelector: map[string]string{"kprompt-e2e/never": "true"},
+			Containers:   []corev1.Container{{Name: "traefik", Image: "traefik:v3.5.0"}},
+		},
+	}
+	if _, err := client.CoreV1().Pods(cryptoNS).Create(ctx, pod, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatal(err)
+	}
 }
 
 func createFixture(t *testing.T, ctx context.Context, res dynamic.ResourceInterface, o map[string]any) {

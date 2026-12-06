@@ -35,7 +35,9 @@ const (
 //   - Envoy Gateway ClientTrafficPolicy: TLS 1.3 minimum and hybrid key exchange
 //     first, up to two plans per Gateway (see gatewayTLSPlan);
 //   - Istio Gateway servers (OpJSONPatch): the same two changes, pinned per server
-//     (see istioGatewayPlan).
+//     (see istioGatewayPlan);
+//   - Traefik TLSOption: TLS 1.3 minimum, and X25519MLKEM768 added to an explicit
+//     classical curvePreferences list (see traefikTLSPlan).
 //
 // Live objects are read first, so a plan never repeats a change that is already
 // in place, and Certificates that ingress-shim or Gateway shim regenerate get
@@ -62,6 +64,14 @@ var cryptoGuidance = map[string][3]string{
 		"Before Istio 1.32 a Gateway server cannot set ecdhCurves, so kprompt offers no plan. Set meshConfig.tlsDefaults.ecdhCurves with X25519MLKEM768 first in your Istio install values (it applies to all non-ISTIO_MUTUAL TLS), or upgrade to Istio 1.32+"},
 	"Crypto.IstioGatewayKeyExchangeUnknown": {"Check the Istio version first", "",
 		"kprompt could not read the istiod and gateway proxy images, so it offers no key-exchange plan. Re-run cluster-wide, or check the istiod image tag (per-server ecdhCurves needs Istio 1.32+)"},
+	"Crypto.TraefikDefaultTLS12": {"Create a default TLSOption with TLS 1.3", "",
+		"Traefik has no TLSOption named default, so there is nothing to patch. If every client speaks TLS 1.3, add a TLSOption named default with minVersion: VersionTLS13 (only one default may exist, in any namespace) in Git or your Helm values"},
+	"Crypto.TraefikMaxTLS12": {"Allow TLS 1.3 on this TLSOption", "",
+		"maxVersion below VersionTLS13 rules out hybrid key exchange. kprompt does not remove fields: drop maxVersion (or set VersionTLS13) by hand once the reason for the cap is gone"},
+	"Crypto.TraefikKeyExchangeUpgrade": {"Upgrade Traefik before adding hybrid key exchange", "",
+		"Traefik v3.4.2+ offers X25519MLKEM768 by default; v3.5.0+ also accepts it in curvePreferences. Older versions reject the name and the whole TLS option, so kprompt offers no plan. Upgrade Traefik, or on v3.4.2+ remove curvePreferences to use Go's defaults"},
+	"Crypto.TraefikKeyExchangeUnknown": {"Check the Traefik version first", "",
+		"kprompt could not read the Traefik image tag (pods app.kubernetes.io/name=traefik), so it offers no key-exchange plan. Re-run cluster-wide, or check the tag: v3.4.2+ offers X25519MLKEM768 by default, v3.5.0+ accepts it in curvePreferences"},
 	"Crypto.GatewayKeyExchangeUnknown": {"Check the Envoy version first", "",
 		"kprompt could not see the proxy pods, so it cannot confirm ML-KEM support and offers no key-exchange plan. Re-run cluster-wide, or check the envoy image tag (1.40+ offers X25519MLKEM768 by default)"},
 }
@@ -102,7 +112,7 @@ func (b *cryptoSuggester) add(f incident.Finding) {
 	}
 	if edgeTLSCodes[f.Code] {
 		b.guide("Crypto.EdgeTLSPolicy", "Raise TLS version and prefer hybrid key exchange", "",
-			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway and for Istio Gateway resources. Change the proxy or ingress TLS settings in Git")
+			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway, Istio Gateway resources and Traefik TLSOptions. Change the proxy or ingress TLS settings in Git")
 		return
 	}
 	ref := findingResource(f)
@@ -122,6 +132,8 @@ func (b *cryptoSuggester) add(f incident.Finding) {
 		b.keep(gatewayTLSPlan(b.ctx, b.dyn, ref, f.Code))
 	case "Crypto.IstioGatewayTLS12", "Crypto.IstioGatewayLegacyTLS", "Crypto.IstioGatewayClassicalKeyExchange":
 		b.keep(istioGatewayPlan(b.ctx, b.dyn, ref, f.Code))
+	case "Crypto.TraefikTLS12", "Crypto.TraefikLegacyTLS", "Crypto.TraefikClassicalKeyExchange":
+		b.keep(traefikTLSPlan(b.ctx, b.dyn, ref, f.Code))
 	}
 }
 

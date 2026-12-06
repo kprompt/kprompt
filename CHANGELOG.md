@@ -2,6 +2,16 @@
 
 All notable changes to kprompt are documented here. Versions follow [GitHub Releases](https://github.com/kprompt/kprompt/releases).
 
+## Unreleased
+
+### New
+
+- **Traefik TLS plans (CR-010)** — `kprompt "crypto audit"` now checks Traefik `TLSOption` resources (`traefik.io/v1alpha1`): `Crypto.TraefikTLS12` / `Crypto.TraefikLegacyTLS` (`minVersion`), `Crypto.TraefikMaxTLS12` (`maxVersion` rules out TLS 1.3) and `Crypto.TraefikClassicalKeyExchange` (an explicit `curvePreferences` without a post-quantum group), plus `Crypto.TraefikDefaultTLS12` when Traefik runs without a `default` TLSOption. In a terminal it offers approve-gated plans: `minVersion: VersionTLS13` (risk high) and `X25519MLKEM768` added to `curvePreferences` with every existing group kept (risk medium). Version gates come from Traefik's releases and are read from the Traefik pod image: v3.4.2+ offers the hybrid group by default, v3.5.0+ accepts its name in `curvePreferences` (older versions reject the whole option), so older or unreadable versions get guidance. TLSOptions are never created and no field is removed.
+
+### Safety
+
+- **`merge-patch` allowlist gains Traefik `TLSOption`** — only `spec.minVersion` (`VersionTLS13` only) and `spec.curvePreferences` (`X25519MLKEM768` first, a classical group kept, only names Traefik accepts). No create; the legacy `traefik.containo.us` group is not allowed.
+
 ## [v1.3.0](https://github.com/kprompt/kprompt/releases/tag/v1.3.0) — 2026-12-06
 
 Istio Gateway TLS in the crypto audit. `kprompt "crypto audit"` now checks Istio `Gateway` servers and, in a terminal, offers approve-gated plans for a TLS 1.3 minimum and hybrid ML-KEM key exchange.
