@@ -4,6 +4,14 @@ All notable changes to kprompt are documented here. Versions follow [GitHub Rele
 
 ## Unreleased
 
+### New
+
+- **Istio Gateway TLS plans** — `kprompt "crypto audit"` now checks Istio `Gateway` resources (`networking.istio.io`) server by server: `Crypto.IstioGatewayTLS12` / `Crypto.IstioGatewayLegacyTLS` (effective `tls.minProtocolVersion`, with `meshConfig.tlsDefaults`) and `Crypto.IstioGatewayClassicalKeyExchange` (no `X25519MLKEM768` in the curve list). In a terminal it offers approve-gated plans: `tls.minProtocolVersion: TLSV1_3` (risk high) and `tls.ecdhCurves` with `X25519MLKEM768` first, classical groups kept. The key-exchange plan needs Istio 1.32+ (per-server `ecdhCurves`), read from the istiod and gateway proxy images; older Istio gets mesh-wide guidance. Mesh config is never patched.
+
+### Safety
+
+- **New `json-patch` operation, allowlisted** — only Istio `Gateway` servers: `test` on `port/number` and `tls/mode`, then `add`/`replace` of `tls/minProtocolVersion` (`TLSV1_3` only) or `tls/ecdhCurves` (hybrid first, classical fallback kept) on a server pinned by both tests. A reordered server list makes the patch fail instead of changing the wrong server.
+
 ## [v1.2.0](https://github.com/kprompt/kprompt/releases/tag/v1.2.0) — 2026-12-06
 
 Cryptography inventory and post-quantum readiness. `kprompt "crypto audit"` lists the TLS versions, key exchanges and certificates a cluster uses, read-only. In a terminal it then offers a few small migrations as plans a human approves. It does not claim "quantum-safe".

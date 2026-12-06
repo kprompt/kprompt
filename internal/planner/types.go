@@ -41,6 +41,10 @@ const (
 	// custom resource through the dynamic client (CR-006 crypto migration plans).
 	// Safety allows it only for the kinds and fields in MergePatchFields.
 	OpMergePatch Op = "merge-patch"
+	// OpJSONPatch applies Action.Manifest as an RFC 6902 JSON patch to one named
+	// custom resource (Istio Gateway server TLS, list items addressed by index and
+	// guarded by test operations). Safety allows it only for JSONPatchServerFields.
+	OpJSONPatch Op = "json-patch"
 )
 
 // ObjectRef is a Kubernetes object identity.

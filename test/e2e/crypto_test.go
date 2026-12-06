@@ -46,10 +46,11 @@ var (
 	e2ePeerGVR  = schema.GroupVersionResource{Group: "security.istio.io", Version: "v1", Resource: "peerauthentications"}
 	e2eClassGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gatewayclasses"}
 	e2eCTPGVR   = schema.GroupVersionResource{Group: "gateway.envoyproxy.io", Version: "v1alpha1", Resource: "clienttrafficpolicies"}
-	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR}
+	e2eIstioGW  = schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1", Resource: "gateways"}
+	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR, e2eIstioGW}
 	cryptoKinds = map[schema.GroupVersionResource]string{
 		e2eCertGVR: "Certificate", e2eGwGVR: "Gateway", e2ePeerGVR: "PeerAuthentication",
-		e2eClassGVR: "GatewayClass", e2eCTPGVR: "ClientTrafficPolicy",
+		e2eClassGVR: "GatewayClass", e2eCTPGVR: "ClientTrafficPolicy", e2eIstioGW: "Gateway",
 	}
 )
 
@@ -94,6 +95,8 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 		"Crypto.MeshMTLSPermissive",
 		"Crypto.GatewayTLS12",
 		"Crypto.GatewayKeyExchangeUnknown",
+		"Crypto.IstioGatewayTLS12",
+		"Crypto.IstioGatewayKeyExchangeUnknown",
 	} {
 		if !strings.Contains(js.String(), code) {
 			t.Errorf("missing %s in Investigation JSON:\n%s", code, js.String())
@@ -110,21 +113,26 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 
 // cryptoApproveOnePlan: a terminal run approves the cert-manager plan, declines
 // STRICT, and approves the Envoy Gateway TLS 1.3 minimum (which creates a
-// ClientTrafficPolicy); only approved plans change the cluster.
+// ClientTrafficPolicy) and the Istio Gateway TLS 1.3 minimum (a pinned JSON
+// patch); only approved plans change the cluster.
 func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 	t.Helper()
 	dyn := deps.Dynamic
 	var out bytes.Buffer
-	answers := []bool{true, false, true}
-	asked := 0
+	asked, seen, declined := 0, 0, 0
 	d := withProvider(deps, llm.AuditStub(cryptoNS, false))
 	d.Confirm = func(io.Writer) (bool, error) {
-		if asked >= len(answers) {
-			t.Fatalf("unexpected extra approval prompt %d", asked+1)
-		}
-		ok := answers[asked]
 		asked++
-		return ok, nil
+		if asked > 4 {
+			t.Fatalf("unexpected extra approval prompt %d", asked)
+		}
+		plan := out.String()[seen:]
+		seen = out.Len()
+		if strings.Contains(plan, "PERMISSIVE → STRICT") {
+			declined++
+			return false, nil
+		}
+		return true, nil
 	}
 	err := pipeline.RunWith(ctx, config.Resolved{
 		Provider:  "stub",
@@ -141,8 +149,8 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	if strings.Contains(out.String(), "--approve\"") || strings.Contains(out.String(), `" --approve`) {
 		t.Fatalf("plan suggestions must not hint at --approve:\n%s", out.String())
 	}
-	if asked != 3 {
-		t.Fatalf("want 3 approval prompts (cert-manager, STRICT, Gateway TLS 1.3), got %d\n%s", asked, out.String())
+	if asked != 4 || declined != 1 {
+		t.Fatalf("want 4 approval prompts (cert-manager, STRICT declined, Envoy Gateway and Istio Gateway TLS 1.3), got %d (%d declined)\n%s", asked, declined, out.String())
 	}
 	if !strings.Contains(out.String(), "✓ verified Certificate "+cryptoNS+"/api") {
 		t.Fatalf("missing read-back verify:\n%s", out.String())
@@ -159,6 +167,13 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	}
 	if got := nestedString(t, ctx, dyn, e2eCTPGVR, "kprompt-tls-edge", "spec", "tls", "minVersion"); got != "1.3" {
 		t.Errorf("approved Gateway plan: ClientTrafficPolicy minVersion is %q, want 1.3", got)
+	}
+	istioServer := istioHTTPSServer(t, ctx, dyn)
+	if v, _, _ := unstructured.NestedString(istioServer, "tls", "minProtocolVersion"); v != "TLSV1_3" {
+		t.Errorf("approved Istio Gateway plan: minProtocolVersion is %q, want TLSV1_3", v)
+	}
+	if c, _, _ := unstructured.NestedString(istioServer, "tls", "credentialName"); c != "edge-tls" {
+		t.Errorf("json patch dropped an unrelated field: credentialName is %q", c)
 	}
 	if got := nestedString(t, ctx, dyn, e2ePeerGVR, "default", "spec", "mtls", "mode"); got != "PERMISSIVE" {
 		t.Errorf("declined plan changed PeerAuthentication: mode is %s", got)
@@ -177,6 +192,20 @@ func nestedString(t *testing.T, ctx context.Context, dyn dynamic.Interface, gvr 
 
 // installCryptoFixture creates the CRDs and one object per check, and removes
 // them when the test ends so other e2e tests see a plain cluster.
+// istioHTTPSServer returns the 443 server of the Istio Gateway fixture.
+func istioHTTPSServer(t *testing.T, ctx context.Context, dyn dynamic.Interface) map[string]any {
+	t.Helper()
+	gw, err := dyn.Resource(e2eIstioGW).Namespace(cryptoNS).Get(ctx, "istio-edge", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	servers, _, _ := unstructured.NestedSlice(gw.Object, "spec", "servers")
+	if len(servers) != 2 {
+		t.Fatalf("Istio Gateway servers changed: %v", servers)
+	}
+	return servers[1].(map[string]any)
+}
+
 func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.Interface, dyn dynamic.Interface) {
 	t.Helper()
 	for _, gvr := range cryptoCRDs {
@@ -242,6 +271,21 @@ func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.I
 		"spec": map[string]any{
 			"gatewayClassName": "kprompt-e2e-eg",
 			"listeners":        []any{map[string]any{"name": "https", "port": int64(443), "protocol": "HTTPS"}},
+		},
+	})
+	// An Istio Gateway with a plain server first and a TLS-terminating server second,
+	// so the plan must address and pin server index 1. No istiod pods exist, so the
+	// Istio version is unknown (no key-exchange plan).
+	createFixture(t, ctx, dyn.Resource(e2eIstioGW).Namespace(cryptoNS), map[string]any{
+		"apiVersion": "networking.istio.io/v1", "kind": "Gateway",
+		"metadata": map[string]any{"name": "istio-edge", "namespace": cryptoNS},
+		"spec": map[string]any{
+			"selector": map[string]any{"istio": "ingressgateway"},
+			"servers": []any{
+				map[string]any{"port": map[string]any{"number": int64(80), "name": "http", "protocol": "HTTP"}, "hosts": []any{"*"}},
+				map[string]any{"port": map[string]any{"number": int64(443), "name": "https", "protocol": "HTTPS"}, "hosts": []any{"*"},
+					"tls": map[string]any{"mode": "SIMPLE", "credentialName": "edge-tls"}},
+			},
 		},
 	})
 }

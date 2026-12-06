@@ -16,15 +16,23 @@ import (
 	"github.com/kprompt/kprompt/internal/planner"
 )
 
-// ApplyMergePatch applies approved OpMergePatch actions (CR-006) and checks that
-// the object returned by the API server holds every patched value. It returns
-// one line per verified object.
+// ApplyMergePatch applies approved OpMergePatch and OpJSONPatch actions (crypto
+// migration plans) and checks that the object returned by the API server holds
+// every patched value. It returns one line per verified object.
 func ApplyMergePatch(ctx context.Context, dyn dynamic.Interface, plan planner.ExecutionPlan) ([]string, error) {
 	if dyn == nil {
 		return nil, fmt.Errorf("merge patch: no dynamic client")
 	}
 	var verified []string
 	for _, a := range plan.Actions {
+		if a.Op == planner.OpJSONPatch {
+			line, err := applyJSONPatch(ctx, dyn, a)
+			if err != nil {
+				return verified, err
+			}
+			verified = append(verified, line)
+			continue
+		}
 		if a.Op != planner.OpMergePatch {
 			return verified, fmt.Errorf("executor: unsupported op %q in merge patch plan", a.Op)
 		}

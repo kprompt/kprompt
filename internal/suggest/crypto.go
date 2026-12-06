@@ -28,12 +28,14 @@ const (
 // FromCrypto turns crypto inventory findings into approve-gated migration plans
 // (CR-006) plus guidance for findings kprompt will not patch.
 //
-// Plans only use OpMergePatch on fields the safety layer allowlists:
+// Plans only use OpMergePatch / OpJSONPatch on fields the safety layer allowlists:
 //   - cert-manager Certificate: shorter duration / renewBefore, rotationPolicy Always
 //     (one plan for all Certificates);
 //   - Istio PeerAuthentication: PERMISSIVE → STRICT, one plan per namespace object;
 //   - Envoy Gateway ClientTrafficPolicy: TLS 1.3 minimum and hybrid key exchange
-//     first, up to two plans per Gateway (see gatewayTLSPlan).
+//     first, up to two plans per Gateway (see gatewayTLSPlan);
+//   - Istio Gateway servers (OpJSONPatch): the same two changes, pinned per server
+//     (see istioGatewayPlan).
 //
 // Live objects are read first, so a plan never repeats a change that is already
 // in place, and Certificates that ingress-shim or Gateway shim regenerate get
@@ -56,6 +58,10 @@ var cryptoGuidance = map[string][3]string{
 		"ingress-nginx is retired and gets no security fixes; kprompt does not tune it. The recipe lists Ingress objects and Gateway API readiness (read-only)"},
 	"Crypto.GatewayKeyExchangeUnsupported": {"Upgrade Envoy Gateway before preferring hybrid key exchange", "",
 		"This Envoy cannot negotiate X25519MLKEM768, so kprompt refuses the plan. Envoy Gateway v1.9 (Envoy 1.39) supports it; v1.10 (Envoy 1.40) offers it by default"},
+	"Crypto.IstioGatewayKeyExchangeMeshOnly": {"Prefer hybrid key exchange mesh-wide, or upgrade Istio", "",
+		"Before Istio 1.32 a Gateway server cannot set ecdhCurves, so kprompt offers no plan. Set meshConfig.tlsDefaults.ecdhCurves with X25519MLKEM768 first in your Istio install values (it applies to all non-ISTIO_MUTUAL TLS), or upgrade to Istio 1.32+"},
+	"Crypto.IstioGatewayKeyExchangeUnknown": {"Check the Istio version first", "",
+		"kprompt could not read the istiod and gateway proxy images, so it offers no key-exchange plan. Re-run cluster-wide, or check the istiod image tag (per-server ecdhCurves needs Istio 1.32+)"},
 	"Crypto.GatewayKeyExchangeUnknown": {"Check the Envoy version first", "",
 		"kprompt could not see the proxy pods, so it cannot confirm ML-KEM support and offers no key-exchange plan. Re-run cluster-wide, or check the envoy image tag (1.40+ offers X25519MLKEM768 by default)"},
 }
@@ -96,7 +102,7 @@ func (b *cryptoSuggester) add(f incident.Finding) {
 	}
 	if edgeTLSCodes[f.Code] {
 		b.guide("Crypto.EdgeTLSPolicy", "Raise TLS version and prefer hybrid key exchange", "",
-			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway. Change the proxy or ingress TLS settings in Git")
+			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway and for Istio Gateway resources. Change the proxy or ingress TLS settings in Git")
 		return
 	}
 	ref := findingResource(f)
@@ -114,6 +120,8 @@ func (b *cryptoSuggester) add(f incident.Finding) {
 		b.keep(strictMeshPlan(b.ctx, b.dyn, ref))
 	case "Crypto.GatewayTLS12", "Crypto.GatewayLegacyTLS", "Crypto.GatewayClassicalKeyExchange":
 		b.keep(gatewayTLSPlan(b.ctx, b.dyn, ref, f.Code))
+	case "Crypto.IstioGatewayTLS12", "Crypto.IstioGatewayLegacyTLS", "Crypto.IstioGatewayClassicalKeyExchange":
+		b.keep(istioGatewayPlan(b.ctx, b.dyn, ref, f.Code))
 	}
 }
 

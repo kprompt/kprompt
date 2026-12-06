@@ -11,20 +11,25 @@ import (
 	"github.com/kprompt/kprompt/internal/planner"
 )
 
-// evaluateMergePatchPlan gates OpMergePatch actions (CR-006 crypto migration plans).
-// Only allowlisted kinds and fields may change, every value must be a safe target
-// value, and nothing may be removed. handled is false when the plan has no
-// OpMergePatch action.
+// evaluateMergePatchPlan gates OpMergePatch and OpJSONPatch actions (crypto
+// migration plans). Only allowlisted kinds and fields may change, every value must
+// be a safe target value, and nothing may be removed. handled is false when the
+// plan has neither.
 func evaluateMergePatchPlan(plan planner.ExecutionPlan) (res Result, handled bool) {
 	risk := RiskMedium
 	msg := "Certificate changes may make cert-manager renew now"
 	for _, a := range plan.Actions {
-		if a.Op != planner.OpMergePatch {
+		check := checkMergePatch
+		switch a.Op {
+		case planner.OpMergePatch:
+		case planner.OpJSONPatch:
+			check = checkJSONPatch
+		default:
 			continue
 		}
 		handled = true
-		if err := checkMergePatch(a); err != nil {
-			return Result{Risk: RiskDenied, Denied: true, Message: "🛡️ Refusing merge patch: " + err.Error()}, true
+		if err := check(a); err != nil {
+			return Result{Risk: RiskDenied, Denied: true, Message: "🛡️ Refusing " + string(a.Op) + ": " + err.Error()}, true
 		}
 		if r, m := mergePatchRisk(a); r == RiskHigh {
 			risk, msg = r, m
@@ -91,23 +96,23 @@ var allowedCurves = []string{"X25519MLKEM768", "X25519", "P-256", "P-384", "P-52
 func checkCurves(v any) error {
 	list, ok := v.([]any)
 	if !ok || len(list) < 2 {
-		return fmt.Errorf("spec.tls.ecdhCurves must list X25519MLKEM768 first and keep a classical fallback")
+		return fmt.Errorf("ecdhCurves must list X25519MLKEM768 first and keep a classical fallback")
 	}
 	classical := false
 	for i, c := range list {
 		name, _ := c.(string)
 		if !slices.Contains(allowedCurves, name) {
-			return fmt.Errorf("spec.tls.ecdhCurves: unknown group %q", c)
+			return fmt.Errorf("ecdhCurves: unknown group %q", c)
 		}
 		if i == 0 && name != "X25519MLKEM768" {
-			return fmt.Errorf("spec.tls.ecdhCurves must start with X25519MLKEM768, not %q", name)
+			return fmt.Errorf("ecdhCurves must start with X25519MLKEM768, not %q", name)
 		}
 		if i > 0 && name != "X25519MLKEM768" {
 			classical = true
 		}
 	}
 	if !classical {
-		return fmt.Errorf("spec.tls.ecdhCurves must keep a classical fallback (X25519 or P-256)")
+		return fmt.Errorf("ecdhCurves must keep a classical fallback (X25519 or P-256)")
 	}
 	return nil
 }
@@ -159,6 +164,8 @@ func checkSingleGatewayTarget(v any) error {
 	return nil
 }
 
+const hybridFallbackMsg = "Hybrid key exchange first; clients without ML-KEM fall back to X25519 / P-256"
+
 func mergePatchRisk(a planner.Action) (Risk, string) {
 	switch {
 	case a.Object.Kind == "PeerAuthentication":
@@ -166,7 +173,11 @@ func mergePatchRisk(a planner.Action) (Risk, string) {
 	case a.Object.Kind == "ClientTrafficPolicy" && strings.Contains(a.Manifest, "minVersion"):
 		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
 	case a.Object.Kind == "ClientTrafficPolicy":
-		return RiskMedium, "Hybrid key exchange first; clients without ML-KEM fall back to X25519 / P-256"
+		return RiskMedium, hybridFallbackMsg
+	case a.Op == planner.OpJSONPatch && strings.Contains(a.Manifest, "minProtocolVersion"):
+		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
+	case a.Op == planner.OpJSONPatch:
+		return RiskMedium, hybridFallbackMsg
 	}
 	return RiskMedium, ""
 }

@@ -91,6 +91,7 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (incident.Investigation
 		}
 	}
 	s.istioMTLS(ctx)
+	s.istioGateways(ctx)
 	s.linkerdIdentity(ctx)
 	s.imageCryptoLibraries(ctx)
 	if req.Probe {
@@ -126,7 +127,7 @@ func summarize(out *incident.Investigation, ns string) {
 	if len(out.Degraded) > 0 {
 		out.Confidence = 0.7
 	}
-	out.SuggestedPlanHint = "Review findings first. The scan never applies changes. In a terminal, kprompt then offers each supported migration (cert-manager lifetimes and key rotation, Istio STRICT mTLS, Envoy Gateway TLS 1.3 minimum and hybrid key exchange) as its own plan that needs your approval; other edge proxies get guidance only."
+	out.SuggestedPlanHint = "Review findings first. The scan never applies changes. In a terminal, kprompt then offers each supported migration (cert-manager lifetimes and key rotation, Istio STRICT mTLS, TLS 1.3 minimum and hybrid key exchange on Envoy Gateway and Istio Gateway resources) as its own plan that needs your approval; other edge proxies get guidance only."
 }
 
 func (a *Analyzer) now() time.Time {
