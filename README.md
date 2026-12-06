@@ -596,7 +596,7 @@ If the plan-before-apply contract is useful in your own workflow, a ⭐ helps ot
 
 [![Contributors](https://contrib.rocks/image?repo=kprompt/kprompt)](https://github.com/kprompt/kprompt/graphs/contributors)
 
-**Status:** `v1.2.0` — read-only crypto inventory (`kprompt "crypto audit"`, MCP `kprompt.crypto`) with approve-gated TLS and certificate migration plans; builds on v1.1.0 (Team self-hosted only). Autopilot stays propose-only by default. See [CHANGELOG.md](./CHANGELOG.md).
+**Status:** `v1.3.0` — read-only crypto inventory (`kprompt "crypto audit"`, MCP `kprompt.crypto`) with approve-gated TLS and certificate migration plans, now including Istio Gateway TLS 1.3 and hybrid key exchange; builds on v1.1.0 (Team self-hosted only). Autopilot stays propose-only by default. See [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
