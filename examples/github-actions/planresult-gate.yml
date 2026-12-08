@@ -28,7 +28,7 @@ jobs:
       - name: Install kprompt
         env:
           # Pin for reproducibility; bump intentionally.
-          KPROMPT_VERSION: v1.5.0
+          KPROMPT_VERSION: v1.6.0
           KPROMPT_INSTALL_DIR: ${{ runner.temp }}/bin
         run: |
           set -euo pipefail
