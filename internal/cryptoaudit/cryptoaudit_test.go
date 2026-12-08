@@ -93,6 +93,7 @@ func newDynamic(objs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClie
 		istioGatewayBetaGVR: "GatewayList",
 		configMapGVR:        "ConfigMapList",
 		TraefikTLSOptionGVR: "TLSOptionList",
+		ContourHTTPProxyGVR: "HTTPProxyList",
 	})
 	byKind := map[string]schema.GroupVersionResource{
 		"GatewayClass":        gatewayClassGVR,
@@ -111,6 +112,8 @@ func newDynamic(objs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClie
 			gvr = configMapGVR
 		case "traefik.io/v1alpha1":
 			gvr = TraefikTLSOptionGVR
+		case "projectcontour.io/v1":
+			gvr = ContourHTTPProxyGVR
 		}
 		if err := dyn.Tracker().Create(gvr, o, o.GetNamespace()); err != nil {
 			panic(err)

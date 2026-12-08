@@ -69,6 +69,10 @@ OpenSSL); certificate signature migration (ML-DSA) is reported as inventory only
 | `Crypto.TraefikKeyExchangeUpgrade` | Traefik too old for hybrid key exchange: before v3.4.2 (not offered by default), or before v3.5.0 with an explicit `curvePreferences` (the name is rejected) |
 | `Crypto.TraefikKeyExchangeUnknown` | info: no readable Traefik image tag (pods `app.kubernetes.io/name=traefik`), so the version is unknown |
 | `Crypto.TraefikDefaultTLS12` | Traefik runs but no TLSOption is named `default`: routers without a TLS option accept TLS 1.2 (cluster-wide only) |
+| `Crypto.ContourTLS12` | Contour `HTTPProxy` (`projectcontour.io/v1`) that terminates TLS without `minimumProtocolVersion: "1.3"` (Contour's default minimum is TLS 1.2; an invalid value also means 1.2) |
+| `Crypto.ContourMaxTLS12` | Contour HTTPProxy with `maximumProtocolVersion: "1.2"`: no client can use hybrid key exchange on that host |
+| `Crypto.ContourKeyExchangeUpgrade` | Contour's Envoy is older than 1.40, so `X25519MLKEM768` is not offered (released Contour versions set no key-exchange groups); once per scan |
+| `Crypto.ContourKeyExchangeUnknown` | info: no readable Envoy image tag on Contour's Envoy pods, so the version is unknown |
 | `Crypto.KeyInventory` | info: certificate key algorithms seen, with counts |
 | `Crypto.MeshMTLSDisabled` | Istio `PeerAuthentication` with `DISABLE` (whole policy or a port) |
 | `Crypto.MeshMTLSPermissive` | Istio `PeerAuthentication` with `PERMISSIVE` (plaintext still accepted) |
@@ -129,7 +133,7 @@ What it does and does not do:
 
 After the report, a terminal run lists follow-ups and offers each migration plan
 on its own: safety check, diff, your approval, then a JSON merge patch and a
-read-back of the patched fields (CR-006, CR-010 for Traefik). Istio Gateway plans
+read-back of the patched fields (CR-006, CR-010 for Traefik, CR-011 for Contour). Istio Gateway plans
 use a JSON patch instead (see below). Declining one plan moves on to the next.
 
 | Finding | Plan | Risk |
@@ -143,6 +147,7 @@ use a JSON patch instead (see below). Declining one plan moves on to the next.
 | `Crypto.IstioGatewayClassicalKeyExchange` | Istio Gateway `spec.servers[i].tls.ecdhCurves` → `X25519MLKEM768` first, then the server's or mesh default groups (or `X25519`, `P-256`) | medium: clients without ML-KEM fall back to the classical groups |
 | `Crypto.TraefikTLS12` / `Crypto.TraefikLegacyTLS` | Traefik TLSOption `spec.minVersion` → `VersionTLS13` | high: clients that only speak TLS 1.2 are refused |
 | `Crypto.TraefikClassicalKeyExchange` | Traefik TLSOption `spec.curvePreferences` → `X25519MLKEM768` added, every existing group kept | medium: clients without ML-KEM keep the classical groups |
+| `Crypto.ContourTLS12` | Contour HTTPProxy `spec.virtualhost.tls.minimumProtocolVersion` → `"1.3"`, one plan per host | high: clients that only speak TLS 1.2 are refused on that host |
 
 All cert-manager changes are one plan; each PeerAuthentication is its own plan;
 each Gateway (Envoy Gateway or Istio) and each Traefik TLSOption gets up to two
@@ -229,6 +234,33 @@ the legacy `traefik.containo.us` group are not read. To check the result, use
 `openssl s_client -connect <host>:443 -servername <host> -groups X25519MLKEM768`
 with OpenSSL 3.5+, or `--probe` (Traefik's LoadBalancer Service on 443 is probed).
 
+### Contour TLS plans
+
+A root `HTTPProxy` that terminates TLS (`spec.virtualhost.tls.secretName`, not
+`passthrough`) sets `minimumProtocolVersion` and `maximumProtocolVersion` for its
+host. Contour accepts only `"1.2"` and `"1.3"` and gives Envoy the higher of the
+per-host minimum and the global minimum in its configuration (`contour.yaml`
+`tls.minimum-protocol-version` or `ContourConfiguration`), so the plan changes one
+host and never lowers anything. kprompt does not read the global setting: if it is
+already `1.3`, `Crypto.ContourTLS12` is noise you can ignore.
+
+The plan sets `minimumProtocolVersion: "1.3"` on one HTTPProxy. It is refused
+when the host sets `maximumProtocolVersion: "1.2"`: a minimum above the maximum
+makes Contour mark the whole HTTPProxy invalid, which would take the host down.
+That case gets guidance to lift the cap by hand first. Contour sends the new
+listener config to Envoy without a restart. To check the result,
+`openssl s_client -connect <host>:443 -servername <host> -tls1_2` should fail.
+
+Key exchange is not set per host. Released Contour versions (v1.33 and older) pass
+no key-exchange groups to Envoy, so Envoy's defaults apply: Envoy 1.40+ offers
+`X25519MLKEM768`, older Envoy does not. The global `ecdhCurves` setting is on
+Contour's main branch for the next release, not in a release yet, so there is no
+key-exchange plan. kprompt reads the Envoy image tag of Contour's Envoy pods
+(labels `app=envoy` or `app.kubernetes.io/name=contour`, with a Contour image in the
+same pod; cluster-wide, the oldest wins) and reports `Crypto.ContourKeyExchangeUpgrade`
+below 1.40 or `Crypto.ContourKeyExchangeUnknown` when no tag is readable. Gateway
+API Gateways run by Contour and the global Contour configuration get guidance only.
+
 After applying an Envoy Gateway plan, `kprompt "crypto audit" --probe` shows the
 negotiated version and group. It cannot show that TLS 1.2 is now refused, because kprompt itself offers
 TLS 1.2 and 1.3.
@@ -246,14 +278,17 @@ What kprompt will not patch:
 - Istio mesh config (`meshConfig.tlsDefaults`, `COMPLIANCE_POLICY`): guidance only.
 - Traefik `maxVersion`, a missing `default` TLSOption, file-provider TLS options and
   Traefik before v3.5.0: guidance only.
-- Edge TLS policy outside Envoy Gateway, Istio Gateway and Traefik TLSOption
-  resources (ingress-nginx, other Gateway implementations, LoadBalancer Services):
+- Contour `maximumProtocolVersion`, the global Contour TLS configuration, Contour key
+  exchange and Gateway API Gateways run by Contour: guidance only.
+- Edge TLS policy outside Envoy Gateway, Istio Gateway, Traefik TLSOption and Contour
+  HTTPProxy resources (ingress-nginx, other Gateway implementations, LoadBalancer Services):
   guidance only.
 
 The safety layer allows a merge patch only on these kinds and fields
 (`spec.duration`, `spec.renewBefore`, `spec.privateKey.rotationPolicy`,
 `spec.mtls.mode`, `spec.tls.minVersion`, `spec.tls.ecdhCurves`, and on a Traefik
-TLSOption `spec.minVersion` and `spec.curvePreferences`), only towards the
+TLSOption `spec.minVersion` and `spec.curvePreferences`, and on a Contour HTTPProxy
+`spec.virtualhost.tls.minimumProtocolVersion`), only towards the
 safer value (`Always`, `STRICT`, `"1.3"`, `VersionTLS13`, durations of at least 1h with
 `renewBefore` shorter than `duration`, curve lists that start with
 `X25519MLKEM768`, keep a classical fallback and name only groups the proxy knows), on one
@@ -265,7 +300,7 @@ of `tls/minProtocolVersion` (only `TLSV1_3`) or `tls/ecdhCurves` (same curve rul
 on a server pinned by both tests earlier in the patch. No `remove`, `move`, `copy`
 or other paths. Anything else is denied.
 
-If a Certificate, PeerAuthentication, ClientTrafficPolicy, Istio Gateway or Traefik TLSOption is managed in Git or
+If a Certificate, PeerAuthentication, ClientTrafficPolicy, Istio Gateway, Traefik TLSOption or Contour HTTPProxy is managed in Git or
 Helm, change it there too, or your GitOps tool will revert the patch.
 
 `-o json` and the MCP tool stay read-only: no plan is offered or applied.
@@ -274,9 +309,11 @@ The kind e2e test `TestCryptoAuditOnKind` (CR-007) runs the inventory and the
 plans against a real API server (including a ClientTrafficPolicy created for an
 Envoy Gateway Gateway, a pinned JSON patch on the second server of an Istio
 Gateway, and both plans on a Traefik `default` TLSOption, with the version read from
-a Traefik v3.5.0 pod that is never scheduled), using minimal cert-manager, Gateway
-API, Envoy Gateway, Istio and Traefik CRDs without their controllers: it approves
-the cert-manager, both Gateway TLS 1.3 and both Traefik plans, declines STRICT, and
+a Traefik v3.5.0 pod that is never scheduled, and the TLS 1.3 minimum on a Contour
+HTTPProxy next to a Contour Envoy 1.38 pod that is never scheduled), using minimal
+cert-manager, Gateway API, Envoy Gateway, Istio, Traefik and Contour CRDs without their
+controllers: it approves the cert-manager, both Gateway TLS 1.3, both Traefik and the
+Contour plan, declines STRICT, and
 checks every outcome. It does not cover what cert-manager or
 istiod do after the patch.
 `--approve` approves every offered plan, as with `audit`.
