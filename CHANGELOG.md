@@ -2,6 +2,20 @@
 
 All notable changes to kprompt are documented here. Versions follow [GitHub Releases](https://github.com/kprompt/kprompt/releases).
 
+## [v1.5.0](https://github.com/kprompt/kprompt/releases/tag/v1.5.0) — 2026-12-08
+
+Contour TLS in the crypto audit. `kprompt "crypto audit"` now checks Contour `HTTPProxy` TLS hosts and, in a terminal, offers an approve-gated plan for a TLS 1.3 minimum per host. Hybrid ML-KEM key exchange under Contour is reported from the Envoy version, with guidance only.
+
+**Upgrading from v1.4.0:** no config or flag changes. The `merge-patch` allowlist gains one kind (Contour `HTTPProxy`, one field, no create); nothing that was allowed before is now denied.
+
+### New
+
+- **Contour TLS plans (CR-011)** — `kprompt "crypto audit"` now checks root `HTTPProxy` resources (`projectcontour.io/v1`) that terminate TLS: `Crypto.ContourTLS12` (no `minimumProtocolVersion: "1.3"`; an invalid value also means TLS 1.2) and `Crypto.ContourMaxTLS12` (`maximumProtocolVersion: "1.2"`). In a terminal it offers an approve-gated plan per host: `spec.virtualhost.tls.minimumProtocolVersion: "1.3"` (risk high). Contour gives Envoy the higher of this and its global minimum, so the plan only raises one host. It is refused when the host caps TLS at 1.2, because Contour would then reject the whole HTTPProxy. Key exchange is not set per host: released Contour versions pass no key-exchange groups to Envoy, so kprompt reads the Envoy image of Contour's Envoy pods and reports `Crypto.ContourKeyExchangeUpgrade` below Envoy 1.40 (1.40+ offers `X25519MLKEM768` by default) or `Crypto.ContourKeyExchangeUnknown`. TLS passthrough hosts are skipped; the global Contour configuration and Contour-run Gateway API Gateways get guidance only.
+
+### Safety
+
+- **`merge-patch` allowlist gains Contour `HTTPProxy`** — only `spec.virtualhost.tls.minimumProtocolVersion`, and only the value `"1.3"`. No create; no other HTTPProxy field (secret, fqdn, routes, maximum version) may change.
+
 ## [v1.4.0](https://github.com/kprompt/kprompt/releases/tag/v1.4.0) — 2026-12-06
 
 Traefik TLS in the crypto audit. `kprompt "crypto audit"` now checks Traefik `TLSOption` resources and, in a terminal, offers approve-gated plans for a TLS 1.3 minimum and hybrid ML-KEM key exchange, gated on the Traefik version read from the pod image.
