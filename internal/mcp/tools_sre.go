@@ -56,7 +56,7 @@ func cryptoSchema() map[string]any {
 			"context": contextProperty(),
 			"probe": map[string]any{
 				"type":        "boolean",
-				"description": "Opt in to one TLS handshake per edge endpoint (Ingress TLS hosts, Gateway HTTPS/TLS listeners, LoadBalancer Services) from the machine running kprompt. Opens network connections; changes nothing. Default false.",
+				"description": "Opt in to one TLS handshake per edge endpoint (Ingress TLS hosts, Gateway HTTPS/TLS listeners, Istio Gateway TLS servers, LoadBalancer Services) from the machine running kprompt. Opens network connections; changes nothing. Default false.",
 			},
 		},
 	}

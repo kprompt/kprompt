@@ -102,6 +102,16 @@ and reports what was negotiated:
 - Ingress TLS hosts: dialed at the Ingress load balancer address with the host as
   SNI, or through DNS when the Ingress has no address yet. Wildcard hosts are skipped.
 - Gateway API listeners with protocol HTTPS or TLS, at the Gateway's status address.
+- Istio `Gateway` (`networking.istio.io`) servers in `SIMPLE` or `OPTIONAL_MUTUAL`
+  mode. An Istio Gateway has no address of its own, so kprompt follows its
+  `selector` to the gateway proxy pods and dials the `LoadBalancer` Service that
+  selects them (same namespace as the pods), on the Service port that equals the
+  server's `port.number` or has it as `targetPort`. Each concrete host is one
+  endpoint with that host as SNI (`ns/host` and `./host` are reduced to the host;
+  wildcards are skipped); a server with only wildcard hosts is dialed once without
+  SNI. `MUTUAL` servers are skipped because the probe sends no client certificate.
+  Gateways with an empty selector, no matching pods or no `LoadBalancer` Service
+  in front get no endpoint. Pods and Services are read cluster-wide.
 - `LoadBalancer` Services on port 443 or 8443, or with a port named `https` / `tls`.
 
 | Code | What it reports |
@@ -202,8 +212,9 @@ Gateway API Gateways run by Istio (`gatewayClassName: istio`) get no Istio TLS
 plan.
 
 To check the result, use a client that supports ML-KEM, for example
-`openssl s_client -groups X25519MLKEM768 -connect <host>:443` with OpenSSL 3.5+;
-`--probe` does not cover Istio Gateway servers.
+`openssl s_client -groups X25519MLKEM768 -connect <host>:443` with OpenSSL 3.5+,
+or `kprompt "crypto audit" --probe`, which dials each TLS server host through the
+gateway's `LoadBalancer` Service (see `--probe` above).
 
 ### Traefik TLS plans
 

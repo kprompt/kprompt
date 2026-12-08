@@ -45,7 +45,7 @@ type Request struct {
 	Namespace string // empty = cluster-wide
 	Prompt    string
 	// Probe opts in to TLS handshakes against edge endpoints (Ingress TLS hosts,
-	// Gateway HTTPS/TLS listeners, LoadBalancer Services). Network side effects only.
+	// Gateway HTTPS/TLS listeners, Istio Gateway TLS servers, LoadBalancer Services). Network side effects only.
 	Probe bool
 }
 
