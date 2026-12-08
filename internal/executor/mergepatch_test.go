@@ -122,3 +122,32 @@ func TestApplyMergePatchTraefikTLSOption(t *testing.T) {
 		t.Fatal("merge patch must keep sniStrict")
 	}
 }
+
+func TestApplyMergePatchContourHTTPProxy(t *testing.T) {
+	proxy := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "projectcontour.io/v1", "kind": "HTTPProxy",
+		"metadata": map[string]any{"name": "shop", "namespace": "web"},
+		"spec": map[string]any{"virtualhost": map[string]any{"fqdn": "shop.example.com",
+			"tls": map[string]any{"secretName": "shop-tls"}}},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), proxy)
+	plan := planner.ExecutionPlan{Actions: []planner.Action{{
+		Op:       planner.OpMergePatch,
+		Object:   planner.ObjectRef{APIVersion: "projectcontour.io/v1", Kind: "HTTPProxy", Name: "shop", Namespace: "web"},
+		Manifest: `{"spec":{"virtualhost":{"tls":{"minimumProtocolVersion":"1.3"}}}}`,
+	}}}
+	verified, err := ApplyMergePatch(context.Background(), dyn, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(verified) != 1 || !strings.Contains(verified[0], "HTTPProxy web/shop: spec.virtualhost.tls.minimumProtocolVersion=1.3") {
+		t.Fatalf("verify lines: %v", verified)
+	}
+	got, _ := dyn.Resource(schema.GroupVersionResource{Group: "projectcontour.io", Version: "v1", Resource: "httpproxies"}).Namespace("web").Get(context.Background(), "shop", metav1.GetOptions{})
+	if s, _, _ := unstructured.NestedString(got.Object, "spec", "virtualhost", "tls", "secretName"); s != "shop-tls" {
+		t.Fatal("merge patch must keep secretName")
+	}
+	if f, _, _ := unstructured.NestedString(got.Object, "spec", "virtualhost", "fqdn"); f != "shop.example.com" {
+		t.Fatal("merge patch must keep fqdn")
+	}
+}

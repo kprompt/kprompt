@@ -184,6 +184,8 @@ func mergePatchRisk(a planner.Action) (Risk, string) {
 		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
 	case a.Object.Kind == "TLSOption":
 		return RiskMedium, "Hybrid key exchange added; clients without ML-KEM keep the classical groups"
+	case a.Object.Kind == "HTTPProxy":
+		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2 on this host"
 	case a.Op == planner.OpJSONPatch && strings.Contains(a.Manifest, "minProtocolVersion"):
 		return RiskHigh, "TLS 1.3 minimum refuses clients that only speak TLS 1.2"
 	case a.Op == planner.OpJSONPatch:
@@ -221,9 +223,9 @@ func checkPatchValue(path, v string) error {
 		if v != "VersionTLS13" {
 			return fmt.Errorf("spec.minVersion may only become VersionTLS13, not %q", v)
 		}
-	case "spec.tls.minVersion":
+	case "spec.tls.minVersion", "spec.virtualhost.tls.minimumProtocolVersion":
 		if v != "1.3" {
-			return fmt.Errorf("spec.tls.minVersion may only become 1.3, not %q", v)
+			return fmt.Errorf("%s may only become 1.3, not %q", path, v)
 		}
 	case "spec.privateKey.rotationPolicy":
 		if v != "Always" {

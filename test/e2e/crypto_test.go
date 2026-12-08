@@ -48,11 +48,12 @@ var (
 	e2eCTPGVR   = schema.GroupVersionResource{Group: "gateway.envoyproxy.io", Version: "v1alpha1", Resource: "clienttrafficpolicies"}
 	e2eIstioGW  = schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1", Resource: "gateways"}
 	e2eTLSOpt   = schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "tlsoptions"}
-	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR, e2eIstioGW, e2eTLSOpt}
+	e2eProxy    = schema.GroupVersionResource{Group: "projectcontour.io", Version: "v1", Resource: "httpproxies"}
+	cryptoCRDs  = []schema.GroupVersionResource{e2eCertGVR, e2eGwGVR, e2ePeerGVR, e2eClassGVR, e2eCTPGVR, e2eIstioGW, e2eTLSOpt, e2eProxy}
 	cryptoKinds = map[schema.GroupVersionResource]string{
 		e2eCertGVR: "Certificate", e2eGwGVR: "Gateway", e2ePeerGVR: "PeerAuthentication",
 		e2eClassGVR: "GatewayClass", e2eCTPGVR: "ClientTrafficPolicy", e2eIstioGW: "Gateway",
-		e2eTLSOpt: "TLSOption",
+		e2eTLSOpt: "TLSOption", e2eProxy: "HTTPProxy",
 	}
 )
 
@@ -101,6 +102,8 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 		"Crypto.IstioGatewayKeyExchangeUnknown",
 		"Crypto.TraefikTLS12",
 		"Crypto.TraefikClassicalKeyExchange",
+		"Crypto.ContourTLS12",
+		"Crypto.ContourKeyExchangeUpgrade",
 	} {
 		if !strings.Contains(js.String(), code) {
 			t.Errorf("missing %s in Investigation JSON:\n%s", code, js.String())
@@ -118,7 +121,8 @@ func cryptoJSONReadOnly(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 // cryptoApproveOnePlan: a terminal run approves the cert-manager plan, declines
 // STRICT, and approves the Envoy Gateway TLS 1.3 minimum (which creates a
 // ClientTrafficPolicy), the Istio Gateway TLS 1.3 minimum (a pinned JSON
-// patch) and both Traefik TLSOption plans; only approved plans change the cluster.
+// patch), both Traefik TLSOption plans and the Contour HTTPProxy TLS 1.3 minimum;
+// only approved plans change the cluster.
 func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps) {
 	t.Helper()
 	dyn := deps.Dynamic
@@ -127,7 +131,7 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	d := withProvider(deps, llm.AuditStub(cryptoNS, false))
 	d.Confirm = func(io.Writer) (bool, error) {
 		asked++
-		if asked > 6 {
+		if asked > 7 {
 			t.Fatalf("unexpected extra approval prompt %d", asked)
 		}
 		plan := out.String()[seen:]
@@ -153,8 +157,8 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 	if strings.Contains(out.String(), "--approve\"") || strings.Contains(out.String(), `" --approve`) {
 		t.Fatalf("plan suggestions must not hint at --approve:\n%s", out.String())
 	}
-	if asked != 6 || declined != 1 {
-		t.Fatalf("want 6 approval prompts (cert-manager, STRICT declined, Envoy Gateway and Istio Gateway TLS 1.3, Traefik TLS 1.3 and hybrid), got %d (%d declined)\n%s", asked, declined, out.String())
+	if asked != 7 || declined != 1 {
+		t.Fatalf("want 7 approval prompts (cert-manager, STRICT declined, Envoy Gateway and Istio Gateway TLS 1.3, Traefik TLS 1.3 and hybrid, Contour TLS 1.3), got %d (%d declined)\n%s", asked, declined, out.String())
 	}
 	if !strings.Contains(out.String(), "✓ verified Certificate "+cryptoNS+"/api") {
 		t.Fatalf("missing read-back verify:\n%s", out.String())
@@ -180,6 +184,12 @@ func cryptoApproveOnePlan(t *testing.T, ctx context.Context, deps pipeline.Deps)
 		t.Errorf("json patch dropped an unrelated field: credentialName is %q", c)
 	}
 	traefikOptionPatched(t, ctx, dyn)
+	if got := nestedString(t, ctx, dyn, e2eProxy, "shop", "spec", "virtualhost", "tls", "minimumProtocolVersion"); got != "1.3" {
+		t.Errorf("approved Contour plan: minimumProtocolVersion is %q, want 1.3", got)
+	}
+	if got := nestedString(t, ctx, dyn, e2eProxy, "shop", "spec", "virtualhost", "tls", "secretName"); got != "edge-tls" {
+		t.Errorf("merge patch dropped an unrelated field: HTTPProxy secretName is %q", got)
+	}
 	if got := nestedString(t, ctx, dyn, e2ePeerGVR, "default", "spec", "mtls", "mode"); got != "PERMISSIVE" {
 		t.Errorf("declined plan changed PeerAuthentication: mode is %s", got)
 	}
@@ -313,6 +323,36 @@ func installCryptoFixture(t *testing.T, ctx context.Context, client kubernetes.I
 		},
 	})
 	traefikFixture(t, ctx, client, dyn)
+	contourFixture(t, ctx, client, dyn)
+}
+
+// contourFixture adds a TLS HTTPProxy with Contour's default minimum and an
+// Envoy pod as Contour's example manifests run it (Envoy 1.38.9 with a Contour
+// shutdown-manager), which predates the hybrid default. Like the Traefik pod, it
+// is never scheduled.
+func contourFixture(t *testing.T, ctx context.Context, client kubernetes.Interface, dyn dynamic.Interface) {
+	t.Helper()
+	createFixture(t, ctx, dyn.Resource(e2eProxy).Namespace(cryptoNS), map[string]any{
+		"apiVersion": "projectcontour.io/v1", "kind": "HTTPProxy",
+		"metadata": map[string]any{"name": "shop", "namespace": cryptoNS},
+		"spec": map[string]any{
+			"virtualhost": map[string]any{"fqdn": "shop.example.com", "tls": map[string]any{"secretName": "edge-tls"}},
+			"routes":      []any{map[string]any{"services": []any{map[string]any{"name": "shop", "port": int64(80)}}}},
+		},
+	})
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "envoy", Namespace: cryptoNS, Labels: map[string]string{"app": "envoy"}},
+		Spec: corev1.PodSpec{
+			NodeSelector: map[string]string{"kprompt-e2e/never": "true"},
+			Containers: []corev1.Container{
+				{Name: "shutdown-manager", Image: "ghcr.io/projectcontour/contour:v1.33.8"},
+				{Name: "envoy", Image: "docker.io/envoyproxy/envoy:distroless-v1.38.9"},
+			},
+		},
+	}
+	if _, err := client.CoreV1().Pods(cryptoNS).Create(ctx, pod, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatal(err)
+	}
 }
 
 // traefikFixture adds a Traefik TLSOption default with a classical curve list and

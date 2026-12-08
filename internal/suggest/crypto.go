@@ -37,7 +37,8 @@ const (
 //   - Istio Gateway servers (OpJSONPatch): the same two changes, pinned per server
 //     (see istioGatewayPlan);
 //   - Traefik TLSOption: TLS 1.3 minimum, and X25519MLKEM768 added to an explicit
-//     classical curvePreferences list (see traefikTLSPlan).
+//     classical curvePreferences list (see traefikTLSPlan);
+//   - Contour HTTPProxy: TLS 1.3 minimum per host (see contourHTTPProxyPlan).
 //
 // Live objects are read first, so a plan never repeats a change that is already
 // in place, and Certificates that ingress-shim or Gateway shim regenerate get
@@ -72,6 +73,12 @@ var cryptoGuidance = map[string][3]string{
 		"Traefik v3.4.2+ offers X25519MLKEM768 by default; v3.5.0+ also accepts it in curvePreferences. Older versions reject the name and the whole TLS option, so kprompt offers no plan. Upgrade Traefik, or on v3.4.2+ remove curvePreferences to use Go's defaults"},
 	"Crypto.TraefikKeyExchangeUnknown": {"Check the Traefik version first", "",
 		"kprompt could not read the Traefik image tag (pods app.kubernetes.io/name=traefik), so it offers no key-exchange plan. Re-run cluster-wide, or check the tag: v3.4.2+ offers X25519MLKEM768 by default, v3.5.0+ accepts it in curvePreferences"},
+	"Crypto.ContourMaxTLS12": {"Allow TLS 1.3 on this HTTPProxy", "",
+		"maximumProtocolVersion 1.2 rules out hybrid key exchange, and a 1.3 minimum would make Contour reject the HTTPProxy. kprompt does not remove fields: drop maximumProtocolVersion (or set 1.3) by hand once the reason for the cap is gone"},
+	"Crypto.ContourKeyExchangeUpgrade": {"Upgrade Contour's Envoy for hybrid key exchange", "",
+		"Contour v1.33 and older set no key-exchange groups, so Envoy's defaults apply: Envoy 1.40+ offers X25519MLKEM768, older Envoy does not. kprompt offers no plan. Move to a Contour release that ships Envoy 1.40+ (or the ecdhCurves setting, on Contour's main branch for the next release), following Contour's compatibility matrix"},
+	"Crypto.ContourKeyExchangeUnknown": {"Check the Envoy version under Contour first", "",
+		"kprompt could not read the image tag of Contour's Envoy pods (labels app=envoy or app.kubernetes.io/name=contour), so it cannot tell whether X25519MLKEM768 is offered. Re-run cluster-wide, or check the envoy image tag (1.40+ offers it by default)"},
 	"Crypto.GatewayKeyExchangeUnknown": {"Check the Envoy version first", "",
 		"kprompt could not see the proxy pods, so it cannot confirm ML-KEM support and offers no key-exchange plan. Re-run cluster-wide, or check the envoy image tag (1.40+ offers X25519MLKEM768 by default)"},
 }
@@ -112,7 +119,7 @@ func (b *cryptoSuggester) add(f incident.Finding) {
 	}
 	if edgeTLSCodes[f.Code] {
 		b.guide("Crypto.EdgeTLSPolicy", "Raise TLS version and prefer hybrid key exchange", "",
-			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway, Istio Gateway resources and Traefik TLSOptions. Change the proxy or ingress TLS settings in Git")
+			"No automatic plan for this endpoint: kprompt patches TLS policy only for Gateways run by Envoy Gateway, Istio Gateway resources, Traefik TLSOptions and Contour HTTPProxy hosts. Change the proxy or ingress TLS settings in Git")
 		return
 	}
 	ref := findingResource(f)
@@ -134,6 +141,8 @@ func (b *cryptoSuggester) add(f incident.Finding) {
 		b.keep(istioGatewayPlan(b.ctx, b.dyn, ref, f.Code))
 	case "Crypto.TraefikTLS12", "Crypto.TraefikLegacyTLS", "Crypto.TraefikClassicalKeyExchange":
 		b.keep(traefikTLSPlan(b.ctx, b.dyn, ref, f.Code))
+	case "Crypto.ContourTLS12":
+		b.keep(contourHTTPProxyPlan(b.ctx, b.dyn, ref))
 	}
 }
 
