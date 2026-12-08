@@ -2,6 +2,16 @@
 
 All notable changes to kprompt are documented here. Versions follow [GitHub Releases](https://github.com/kprompt/kprompt/releases).
 
+## [v1.6.0](https://github.com/kprompt/kprompt/releases/tag/v1.6.0) — 2026-12-08
+
+Istio Gateway servers in `--probe`. `kprompt "crypto audit" --probe` now completes a TLS handshake with each Istio `Gateway` TLS server through the load balancer in front of it, so the Istio TLS 1.3 and hybrid key-exchange plans can be checked from kprompt instead of only with openssl.
+
+**Upgrading from v1.5.0:** no config, flag or safety changes. `--probe` may dial more endpoints than before (Istio Gateway servers), still at most 25.
+
+### New
+
+- **`--probe` for Istio Gateway servers (CR-012)** — Istio `Gateway` (`networking.istio.io`) servers in `SIMPLE` or `OPTIONAL_MUTUAL` mode are now probe endpoints. An Istio Gateway has no address of its own, so kprompt follows `spec.selector` to the gateway proxy pods and dials the `LoadBalancer` Service that selects them, on the Service port equal to the server port or having it as `targetPort`. Each concrete host is one endpoint with that host as SNI (`ns/host` and `./host` reduced to the host, wildcards skipped); a wildcard-only server is dialed once without SNI. `MUTUAL` servers are skipped (the probe sends no client certificate), as are Gateways with an empty selector, no matching pods or no load balancer in front. Results use the existing `Crypto.Endpoint*` findings, attached to the Istio Gateway. Pods and Services are read cluster-wide.
+
 ## [v1.5.0](https://github.com/kprompt/kprompt/releases/tag/v1.5.0) — 2026-12-08
 
 Contour TLS in the crypto audit. `kprompt "crypto audit"` now checks Contour `HTTPProxy` TLS hosts and, in a terminal, offers an approve-gated plan for a TLS 1.3 minimum per host. Hybrid ML-KEM key exchange under Contour is reported from the Envoy version, with guidance only.
