@@ -142,7 +142,7 @@ func (s *scan) probeEdge(ctx context.Context) {
 	if len(eps) == 0 {
 		s.add("Crypto.ProbeNoEndpoints", incident.SeverityInfo,
 			"No edge TLS endpoints to probe",
-			"--probe found no Ingress TLS hosts with an address, Gateway HTTPS/TLS listeners with an address, or LoadBalancer Services on a TLS port",
+			"--probe found no Ingress TLS hosts with an address, Gateway HTTPS/TLS listeners with an address, Istio Gateway TLS servers behind a LoadBalancer Service, or LoadBalancer Services on a TLS port",
 			nil, "Inventory")
 		return
 	}
@@ -210,8 +210,10 @@ func (s *scan) endpointFindings(ep Endpoint, obs TLSObservation) {
 	s.certExpiry("Crypto.EndpointCert", what+" certificate", obs.Leaf, r)
 }
 
-// edgeEndpoints lists Ingress TLS hosts, Gateway HTTPS/TLS listeners and
-// LoadBalancer Services on TLS ports, deduplicated and sorted.
+// edgeEndpoints lists Ingress TLS hosts, Gateway HTTPS/TLS listeners, Istio
+// Gateway TLS servers (through their LoadBalancer Service) and LoadBalancer
+// Services on TLS ports, deduplicated and sorted. When an Istio server and a
+// plain Service give the same address and SNI, the Istio Gateway is the source.
 func (s *scan) edgeEndpoints(ctx context.Context) []Endpoint {
 	seen := map[string]bool{}
 	var out []Endpoint
@@ -251,6 +253,9 @@ func (s *scan) edgeEndpoints(ctx context.Context) []Endpoint {
 				}
 			}
 		}
+	}
+	for _, ep := range s.istioGatewayEndpoints(ctx) {
+		add(ep)
 	}
 
 	if svcs, err := s.a.Client.CoreV1().Services(s.ns).List(ctx, metav1.ListOptions{Limit: cluster.DefaultReadLimit}); err == nil {
