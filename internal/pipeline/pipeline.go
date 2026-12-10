@@ -1124,7 +1124,7 @@ func RunWith(ctx context.Context, cfg config.Resolved, out io.Writer, deps Deps)
 					querier = promClient
 				}
 			}
-			rep, err := (&score.Analyzer{Client: client, Prometheus: querier}).Run(ctx, req)
+			rep, err := (&score.Analyzer{Client: client, Prometheus: querier, Config: restCfg, Dynamic: optionalDynamic(deps.Dynamic, restCfg)}).Run(ctx, req)
 			if err != nil {
 				return cluster.Friendlier(fmt.Errorf("score: %w", err))
 			}

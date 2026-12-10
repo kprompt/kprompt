@@ -329,6 +329,12 @@ checks every outcome. It does not cover what cert-manager or
 istiod do after the patch.
 `--approve` approves every offered plan, as with `audit`.
 
+## In `score`
+
+`kprompt score` runs the same inventory (without `--probe`) and adds the crypto
+findings to its `security` dimension with lighter weights, at most 25 points in
+total. See [score.md](./score.md).
+
 ## MCP
 
 Agents call `kprompt.crypto` (optional `namespace`, `context`, `probe`) and get the same

@@ -1,7 +1,8 @@
 // Package score builds a cluster/namespace scorecard (S-011).
 //
-// Rollup of audit (security) + optimize inventory/idle/rightsizing/HPA
-// (reliability + cost). Cost is skipped without Prometheus — no fake precision.
+// Rollup of audit and the read-only crypto inventory (security) + optimize
+// inventory/idle/rightsizing/HPA (reliability + cost). Cost is skipped without
+// Prometheus — no fake precision.
 package score
 
 import (
@@ -11,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/kprompt/kprompt/internal/audit"
+	"github.com/kprompt/kprompt/internal/cryptoaudit"
 	"github.com/kprompt/kprompt/internal/incident"
 	"github.com/kprompt/kprompt/internal/optimize"
 	toolprometheus "github.com/kprompt/kprompt/internal/tools/prometheus"
@@ -40,7 +44,7 @@ type Request struct {
 
 // Evidence links a score deduction to a concrete finding.
 type Evidence struct {
-	Source    string `json:"source"` // audit | optimize
+	Source    string `json:"source"` // audit | crypto | optimize
 	Code      string `json:"code"`
 	Severity  string `json:"severity,omitempty"`
 	Title     string `json:"title,omitempty"`
@@ -77,7 +81,15 @@ type Report struct {
 type Analyzer struct {
 	Client     kubernetes.Interface
 	Prometheus toolprometheus.Querier // optional
+	// Dynamic and Config feed the crypto inventory (CR-013). Both are optional:
+	// crypto checks that need them are listed under degraded instead.
+	Dynamic dynamic.Interface
+	Config  *rest.Config
 }
+
+// Crypto deductions are lighter than audit ones and capped as a group, so one
+// crypto-heavy cluster cannot sink the security score on its own (CR-013).
+const CryptoImpactCap = 25
 
 // Run collects audit + optimize signals and scores them.
 func (a *Analyzer) Run(ctx context.Context, req Request) (Report, error) {
@@ -113,13 +125,37 @@ func (a *Analyzer) Run(ctx context.Context, req Request) (Report, error) {
 		return Report{}, fmt.Errorf("score audit: %w", err)
 	}
 
-	rep := FromSignals(opt, aud, ns)
+	// The crypto inventory never fails the scorecard: an error is reported
+	// under degraded and the security score uses audit findings only.
+	var crypto *incident.Investigation
+	var cryptoErr string
+	cinv, err := (&cryptoaudit.Analyzer{Client: a.Client, Dynamic: a.Dynamic, Config: a.Config}).Run(ctx, cryptoaudit.Request{
+		Namespace: ns,
+		Prompt:    req.Prompt,
+	})
+	if err != nil {
+		cryptoErr = err.Error()
+	} else {
+		crypto = &cinv
+	}
+
+	rep := FromAllSignals(opt, aud, crypto, ns)
+	if cryptoErr != "" {
+		rep.Degraded = appendUnique(rep.Degraded, "crypto: inventory failed ("+cryptoErr+"); security uses audit only")
+		sort.Strings(rep.Degraded)
+	}
 	return rep, nil
 }
 
 // FromSignals computes the scorecard from collected optimize + audit artifacts.
 func FromSignals(opt optimize.Report, aud incident.Investigation, ns string) Report {
-	sec := scoreSecurity(aud)
+	return FromAllSignals(opt, aud, nil, ns)
+}
+
+// FromAllSignals is FromSignals plus the crypto inventory. A nil crypto
+// investigation scores security from audit findings only.
+func FromAllSignals(opt optimize.Report, aud incident.Investigation, crypto *incident.Investigation, ns string) Report {
+	sec := scoreSecurity(aud, crypto)
 	rel := scoreReliability(opt)
 	cost := scoreCost(opt)
 
@@ -131,6 +167,11 @@ func FromSignals(opt optimize.Report, aud incident.Investigation, ns string) Rep
 	)
 	for _, d := range aud.Degraded {
 		deg = appendUnique(deg, "audit:"+d)
+	}
+	if crypto != nil {
+		for _, d := range crypto.Degraded {
+			deg = appendUnique(deg, "crypto:"+d)
+		}
 	}
 	for _, d := range dims {
 		if d.Status == StatusSkipped || d.Status == StatusDegraded {
@@ -179,9 +220,10 @@ func FromSignals(opt optimize.Report, aud incident.Investigation, ns string) Rep
 	return out
 }
 
-func scoreSecurity(aud incident.Investigation) Dimension {
+func scoreSecurity(aud incident.Investigation, crypto *incident.Investigation) Dimension {
 	score := 100
 	var evidence []Evidence
+	hygiene := 0
 	for _, f := range aud.Findings {
 		if !strings.HasPrefix(f.Code, "Audit.") {
 			continue
@@ -191,29 +233,56 @@ func scoreSecurity(aud incident.Investigation) Dimension {
 			continue
 		}
 		score -= impact
-		res := ""
-		if len(f.Evidence) > 0 && f.Evidence[0].Resource != nil {
-			r := f.Evidence[0].Resource
-			res = r.Kind + "/" + r.Name
-		}
-		evidence = append(evidence, Evidence{
-			Source:    "audit",
-			Code:      f.Code,
-			Severity:  f.Severity,
-			Title:     f.Title,
-			Message:   f.Message,
-			Resource:  res,
-			Namespace: f.Namespace,
-			Impact:    impact,
-		})
+		hygiene++
+		evidence = append(evidence, findingEvidence("audit", f, impact))
 	}
+
+	cryptoN, cryptoTotal := 0, 0
+	if crypto != nil {
+		var cryptoEv []Evidence
+		for _, f := range crypto.Findings {
+			if !strings.HasPrefix(f.Code, "Crypto.") {
+				continue
+			}
+			impact := cryptoImpact(f.Severity)
+			if impact <= 0 {
+				continue
+			}
+			cryptoEv = append(cryptoEv, findingEvidence("crypto", f, impact))
+		}
+		// Apply the cap from the most severe finding down; findings past the cap
+		// stay listed as evidence with no further deduction.
+		sortEvidence(cryptoEv)
+		for i := range cryptoEv {
+			cryptoN++
+			room := CryptoImpactCap - cryptoTotal
+			if cryptoEv[i].Impact > room {
+				cryptoEv[i].Impact = room
+			}
+			cryptoTotal += cryptoEv[i].Impact
+		}
+		score -= cryptoTotal
+		evidence = append(evidence, cryptoEv...)
+	}
+
 	if score < 0 {
 		score = 0
 	}
 	sortEvidence(evidence)
-	msg := fmt.Sprintf("%d hygiene finding(s)", len(evidence))
-	if len(evidence) == 0 {
+	msg := fmt.Sprintf("%d hygiene finding(s)", hygiene)
+	if hygiene == 0 {
 		msg = "no hygiene findings matched MVP rules"
+	}
+	switch {
+	case crypto == nil:
+		msg += "; crypto inventory not included"
+	case cryptoN == 0:
+		msg += "; no crypto findings"
+	default:
+		msg += fmt.Sprintf("; %d crypto finding(s), -%d", cryptoN, cryptoTotal)
+		if cryptoTotal >= CryptoImpactCap {
+			msg += fmt.Sprintf(" (capped at %d)", CryptoImpactCap)
+		}
 	}
 	return Dimension{
 		ID:       DimSecurity,
@@ -364,6 +433,41 @@ func scoreCost(opt optimize.Report) Dimension {
 		Status:   StatusReady,
 		Message:  msg,
 		Evidence: evidence,
+	}
+}
+
+func findingEvidence(source string, f incident.Finding, impact int) Evidence {
+	res := ""
+	if len(f.Evidence) > 0 && f.Evidence[0].Resource != nil {
+		r := f.Evidence[0].Resource
+		res = r.Kind + "/" + r.Name
+	}
+	return Evidence{
+		Source:    source,
+		Code:      f.Code,
+		Severity:  f.Severity,
+		Title:     f.Title,
+		Message:   f.Message,
+		Resource:  res,
+		Namespace: f.Namespace,
+		Impact:    impact,
+	}
+}
+
+// cryptoImpact weighs crypto findings. Info notes (inventory, versions that
+// could not be read) never deduct.
+func cryptoImpact(sev string) int {
+	switch strings.ToLower(strings.TrimSpace(sev)) {
+	case incident.SeverityCritical:
+		return 10
+	case incident.SeverityHigh:
+		return 6
+	case incident.SeverityMedium:
+		return 3
+	case incident.SeverityLow:
+		return 1
+	default:
+		return 0
 	}
 }
 
