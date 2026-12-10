@@ -39,7 +39,7 @@ From this repo:
 ./scripts/assure.sh --unit    # go test ./... only
 ./scripts/assure.sh --jq      # build + SEC-001 expectDenied PlanResult jq
 ./scripts/assure.sh --doctor  # cold doctor --json (no kube / no LLM)
-KPROMPT_VERSION=v1.6.0 ./scripts/cold-install-smoke.sh   # published release → version + deny jq
+KPROMPT_VERSION=v1.7.0 ./scripts/cold-install-smoke.sh   # published release → version + deny jq
 ```
 
 Kind smoke (optional, same subset as CI):
@@ -74,7 +74,7 @@ Before `git tag v*`:
    gh workflow run magic-moment.yml \
      -f demo_seconds=28 \
      -f run_learn_second_hit=true \
-     -f install_version=v1.6.0
+     -f install_version=v1.7.0
    ```
 
 4. [ ] Confirm both runs success in Actions
