@@ -2033,8 +2033,9 @@ func newAgentMemoryListCmd() *cobra.Command {
 	var ns, backend, dir, kubeCtx string
 	var inCluster bool
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List remembered facts for a namespace",
+		Use:     "list",
+		Short:   "List remembered facts for a namespace",
+		Example: `  kprompt agent memory list -n demo`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ns = strings.TrimSpace(ns)
 			if ns == "" {
@@ -2070,8 +2071,9 @@ func newAgentMemorySetCmd() *cobra.Command {
 	var ns, backend, dir, kubeCtx, key, value, kind string
 	var inCluster bool
 	cmd := &cobra.Command{
-		Use:   "set",
-		Short: "Upsert a manual fact (never uploaded to control plane)",
+		Use:     "set",
+		Short:   "Upsert a manual fact (never uploaded to control plane)",
+		Example: `  kprompt agent memory set -n demo --key team --value platform`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ns = strings.TrimSpace(ns)
 			key = strings.TrimSpace(key)
