@@ -2,6 +2,16 @@
 
 All notable changes to kprompt are documented here. Versions follow [GitHub Releases](https://github.com/kprompt/kprompt/releases).
 
+## [v1.7.0](https://github.com/kprompt/kprompt/releases/tag/v1.7.0) — 2026-12-10
+
+Crypto in the scorecard. `kprompt score` now includes the read-only crypto inventory in its `security` dimension, so TLS versions, certificate lifetimes and key exchange show up next to audit hygiene.
+
+**Upgrading from v1.6.0:** no config, flag or safety changes. The `security` score can drop by **up to 25 points** on clusters with crypto findings, and `overall` with it. Scripts that gate on `overall` or `security` thresholds may need a look. `score` still never mutates; the crypto inventory runs without `--probe` (no edge handshakes).
+
+### New
+
+- **Crypto input to `score` (CR-013)** — `score` runs the same checks as `kprompt "crypto audit"` and adds `Crypto.*` findings to `security` with lighter weights than audit (critical 10, high 6, medium 3, low 1, info 0). Together they deduct at most 25 points, applied from the most severe finding down; findings past the cap stay as evidence with `impact: 0`. Evidence has `source: crypto`, and the dimension message reports the count and deduction, e.g. `6 crypto finding(s), -25 (capped at 25)`. Crypto checks that cannot run (missing CRDs, RBAC) are listed under `degraded` as `crypto:…`; if the inventory fails, the scorecard still returns and `security` uses audit findings only. See [docs/score.md](./docs/score.md).
+
 ## [v1.6.0](https://github.com/kprompt/kprompt/releases/tag/v1.6.0) — 2026-12-08
 
 Istio Gateway servers in `--probe`. `kprompt "crypto audit" --probe` now completes a TLS handshake with each Istio `Gateway` TLS server through the load balancer in front of it, so the Istio TLS 1.3 and hybrid key-exchange plans can be checked from kprompt instead of only with openssl.
