@@ -10,6 +10,7 @@ func newMCPCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Expose kprompt to IDE assistants over MCP (read/plan-only)",
+		Example: `  kprompt mcp serve`,
 		Long: `kprompt as an MCP (Model Context Protocol) tool provider.
 
 Assistants like Cursor and Claude Desktop can call kprompt's read/plan-only

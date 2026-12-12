@@ -18,6 +18,7 @@ func newRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Team app-initiated runs (CLI bridge)",
+		Example: `  kprompt run listen --interval 5s`,
 		Long:  "Poll the Team control plane for browser-queued prompt jobs and execute them locally with your kubeconfig (ADR-0021 / A-052). Cluster credentials never leave this machine.",
 	}
 	cmd.AddCommand(newRunListenCmd())

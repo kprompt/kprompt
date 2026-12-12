@@ -13,6 +13,8 @@ func newPolicyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "policy",
 		Short: "Show or pull Team org policy",
+		Example: `  kprompt policy
+  kprompt policy pull`,
 		Long:  "Cached at ~/.kprompt/policy.yaml. Org rules only tighten local hard-denies.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return showPolicy(cmd)
